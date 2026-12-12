@@ -1,0 +1,90 @@
+{
+  "global_style": {
+    "origin_version": 10.400131,
+    "graph": "Graph1",
+    "series": [
+      "B (Series 1)",
+      "C (Series 2)"
+    ],
+    "method": "GraphPage.ApplyFormat(STYLE_SYSTEM_THEME | STYLE_REPAINT, options)",
+    "preset": "Life Science.oth",
+    "apply_status": "ok",
+    "symbol_size_before_pt": [
+      3.0,
+      5.0
+    ],
+    "symbol_size_after_pt": [
+      3.0,
+      5.0
+    ],
+    "graph_options_target_symbol_size_pt": [
+      9,
+      9
+    ],
+    "reopened_before": {
+      "file": "style-before.opju",
+      "symbol_size_pt": [
+        3.0,
+        5.0
+      ]
+    },
+    "reopened_after": {
+      "file": "style-after-applyformat.opju",
+      "symbol_size_pt": [
+        3.0,
+        5.0
+      ]
+    },
+    "graph_theme": {
+      "ok": true,
+      "before": {
+        "symbol_size_pt": [
+          3.0,
+          5.0
+        ],
+        "line_width_pt": [
+          1,
+          1.5
+        ]
+      },
+      "after_symbols": {
+        "apply_status": "ok",
+        "symbol_size_pt": [
+          9.0,
+          9.0
+        ],
+        "line_width_pt": [
+          1,
+          1.5
+        ]
+      },
+      "after_lines": {
+        "apply_status": "ok",
+        "symbol_size_pt": [
+          9.0,
+          9.0
+        ],
+        "line_width_pt": [
+          2.5,
+          2.5
+        ]
+      },
+      "reopened": {
+        "file": "style-after-graph-theme.opju",
+        "symbol_size_pt": [
+          9.0,
+          9.0
+        ],
+        "line_width_pt": [
+          2.5,
+          2.5
+        ]
+      }
+    },
+    "ok": true,
+    "direct_per_plot_control_pt": [
+      9.0,
+      9.0
+    ]
+  }
+}

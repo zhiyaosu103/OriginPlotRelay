@@ -1,0 +1,14 @@
+*.exe
+*.test
+*.opju
+*.zip
+*.pyc
+__pycache__/
+.workbench/
+release/
+benchmarks/
+benchmark.md
+bridge.json
+*.sqlite
+!catalog/data/origin-2027.sqlite
+examples/*.png
