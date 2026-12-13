@@ -24,7 +24,7 @@ body:
         - Windows: Windows 11 x64
         - OriginPro: 2027 (10.400131) / embedded Python 3.14.6
         - Go: 1.27
-        - MCP Client: Claude Desktop / Cursor / Codex
+        - MCP Client: <client name and version>
     validations:
       required: true
 

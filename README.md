@@ -1,6 +1,6 @@
 # OriginPlotRelay
 
-[![Windows CI](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml/badge.svg)](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml)
+[![Windows CI](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg)](#compatibility-and-baseline)
 [![Baseline: OriginPro 2027](https://img.shields.io/badge/Baseline-OriginPro%202027-C2410C.svg)](#compatibility-and-baseline)
@@ -15,7 +15,13 @@ OriginPlotRelay connects a Model Context Protocol (MCP) client to OriginPro on W
 
 OriginPlotRelay separates the MCP control plane (`origin-mcp daemon`) from the in-process OriginPro Bridge (`bridge_py` running inside `Origin64.exe`). Clients connect through a lightweight stdio proxy scoped to one scene, look up contracts on demand from a bundled SQLite catalog, and pass through four fail-closed execution gates before Origin executes a write.
 
-![OriginPlotRelay architecture diagram showing separated Go control plane, progressive disclosure, 4-layer execution gate, and in-process OriginPro Bridge](docs/assets/architecture.svg)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
+    <img src="docs/assets/architecture-light.svg" alt="OriginPlotRelay architecture diagram showing three separated processes: MCP Host with progressive SQLite catalog, Go control plane with 4-layer fail-closed execution gate, and OriginPro in-process Bridge with native readback" width="1200">
+  </picture>
+</p>
 
 ## Compatibility and baseline
 
@@ -55,9 +61,9 @@ Add the stdio scene proxy to your MCP client configuration (replace the executab
 ```
 
 <details>
-<summary>Client configuration notes (Claude Desktop, Cursor, Codex, and custom daemon address)</summary>
+<summary>Client configuration notes (stdio MCP hosts, multiple scenes, and custom daemon address)</summary>
 
-- **Claude Desktop / Cursor / Codex:** Register the JSON block above under your client's `mcpServers` stdio configuration. Keep `origin-mcp.exe daemon` running in the background terminal where `ORIGIN_MCP_ALLOWED_ROOTS` is set.
+- **Any stdio MCP client:** Register the JSON block above under your client's `mcpServers` stdio configuration. Keep `origin-mcp.exe daemon` running in the background terminal where `ORIGIN_MCP_ALLOWED_ROOTS` is set.
 - **Multiple scenes:** Add separate entries with `--scene data` or `--scene analysis` if you want dedicated toolsets, or use `--scene plot` (which already supports importing CSVs inside a `run_batch` workflow).
 - **Custom loopback port:** If you start the daemon with `.\origin-mcp.exe daemon --listen 127.0.0.1:9000`, pass `["daemon", "--scene", "plot", "--daemon", "127.0.0.1:9000"]` in the client config.
 

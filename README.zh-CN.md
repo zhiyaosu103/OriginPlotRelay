@@ -1,6 +1,6 @@
 # OriginPlotRelay
 
-[![Windows CI](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml/badge.svg)](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml)
+[![Windows CI](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg)](#兼容性与基线说明)
 [![Baseline: OriginPro 2027](https://img.shields.io/badge/Baseline-OriginPro%202027-C2410C.svg)](#兼容性与基线说明)
@@ -15,7 +15,13 @@ OriginPlotRelay 通过 Model Context Protocol (MCP) 在 Windows 上连接客户�
 
 OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origin-mcp daemon`）作为控制平面，与运行在 `Origin64.exe` 进程内的 Python / Origin C Bridge 解耦。MCP 客户端通过按场景隔离的轻量 stdio 代理接入，按需从内置 SQLite 目录检索契约，所有写操作在进入 Origin 前需经过四层默认拒绝（fail-closed）门禁。
 
-![OriginPlotRelay 系统架构图：展示前后端分离的 Go 控制平面、渐进式披露、四层执行门禁与 Origin 进程内 Bridge](docs/assets/architecture.svg)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
+    <img src="docs/assets/architecture-light.svg" alt="OriginPlotRelay 系统架构图：展示 MCP Host 与按需 SQLite 目录、Go 四层放行门禁控制平面，以及 OriginPro 进程内 Bridge 与源列回读闭环" width="1200">
+  </picture>
+</p>
 
 ## 兼容性与基线说明
 
@@ -55,9 +61,9 @@ $env:ORIGIN_MCP_ALLOWED_ROOTS = (Resolve-Path .\examples).Path
 ```
 
 <details>
-<summary>多客户端接入与自定义端口说明（Claude Desktop / Cursor / Codex）</summary>
+<summary>多场景接入与自定义端口说明（通用 stdio MCP 客户端）</summary>
 
-- **Claude Desktop / Cursor / Codex**：将上方 JSON 加入客户端的 `mcpServers` 配置即可；请确保设置了 `ORIGIN_MCP_ALLOWED_ROOTS` 的 `origin-mcp.exe daemon` 终端保持运行。
+- **任意 stdio MCP 客户端**：将上方 JSON 加入客户端的 `mcpServers` 配置即可；请确保设置了 `ORIGIN_MCP_ALLOWED_ROOTS` 的 `origin-mcp.exe daemon` 终端保持运行。
 - **多场景配置**：可按需新增 `--scene data` 或 `--scene analysis` 配置项；若以出图为主，`--scene plot` 已支持在 `run_batch` 工作流中完成 CSV 导入与导出。
 - **自定义本地端口**：如果守护进程使用 `.\origin-mcp.exe daemon --listen 127.0.0.1:9000` 启动，客户端参数同步改为 `["daemon", "--scene", "plot", "--daemon", "127.0.0.1:9000"]`。
 
