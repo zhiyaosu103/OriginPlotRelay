@@ -1,0 +1,51 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go-test-and-vet:
+    name: Go build, test, and vet (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build CLI and catalog builder
+        run: |
+          go build ./cmd/origin-mcp
+          go build ./cmd/origin-mcpd
+          go build ./cmd/build-catalog
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run unit and catalog tests
+        run: go test -count=1 ./...
+
+  bridge-python-check:
+    name: Bridge Python 3.10+ syntax check
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Compile bridge_py sources
+        run: python -c "import glob, py_compile; files = sorted(glob.glob('bridge_py/*.py')); assert files; [py_compile.compile(p, doraise=True) for p in files]; print('Checked', len(files), 'files')"

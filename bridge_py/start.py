@@ -6,9 +6,9 @@ from pathlib import Path
 
 def main():
     if sys.platform != "win32" or Path(sys.executable).name.lower() != "origin64.exe":
-        raise RuntimeError("Run the bridge from OriginPro 2027 using LabTalk run -pyf.")
-    if sys.version_info[:2] != (3, 14):
-        raise RuntimeError("The v2 bridge requires OriginPro's embedded Python 3.14.")
+        raise RuntimeError("Run the bridge from OriginPro using LabTalk run -pyf.")
+    if sys.version_info < (3, 10):
+        raise RuntimeError("The v2 bridge requires OriginPro's embedded Python 3.10 or newer.")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     previous = sys.dont_write_bytecode
     try:
@@ -20,8 +20,8 @@ def main():
 
     import originpro
 
-    if originpro.oext or not 10.4 <= originpro.lt_float("@V") < 10.5:
-        raise RuntimeError("The v2 bridge requires the Origin 2027 in-process API.")
+    if originpro.oext or originpro.lt_float("@V") < 9.8:
+        raise RuntimeError("The v2 bridge requires OriginPro's in-process Python API (Origin 9.8+).")
     operations = Operations(originpro)
     operations.initialize_native_origin()
     Bridge(operations, handshake_path()).serve()

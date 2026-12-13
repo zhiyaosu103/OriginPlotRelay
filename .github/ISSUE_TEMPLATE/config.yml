@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting Guide (EN)
+    url: https://github.com/zhiyaosu103/OriginPlotRelay/blob/main/docs/troubleshooting.md
+    about: Check common error codes (bridge_unavailable, path_denied, overwrite_required) before opening an issue.
+  - name: 故障排查指南 (中文)
+    url: https://github.com/zhiyaosu103/OriginPlotRelay/blob/main/docs/troubleshooting.zh-CN.md
+    about: 提交问题前可先查阅常见错误码、路径白名单与非 2027 版本排查说明。

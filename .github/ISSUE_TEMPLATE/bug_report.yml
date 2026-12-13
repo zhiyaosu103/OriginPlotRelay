@@ -1,0 +1,44 @@
+name: Bug report
+description: Report a bug in OriginPlotRelay (daemon, Bridge, installer, or plotting workflow)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove sensitive local paths, private experimental data, and any contents of `bridge.json` before submitting.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the problem and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include Windows version, OriginPro version, Go version, and redacted output of `origin-mcp doctor --ping-origin` if available.
+      placeholder: |
+        - Windows: Windows 11 x64
+        - OriginPro: 2027 (10.400131) / embedded Python 3.14.6
+        - Go: 1.27
+        - MCP Client: Claude Desktop / Cursor / Codex
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands, scene (`core`/`data`/`plot`/`analysis`), and prompt or contract payload.
+    validations:
+      required: true
+
+  - type: textarea
+    id: error
+    attributes:
+      label: Error code or redacted response
+      description: Paste the structured error (`code`, `message`, `next_actions`) with personal paths removed.
+      render: json

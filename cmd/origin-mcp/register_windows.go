@@ -154,7 +154,7 @@ func runOriginAppJob(origin, stage, job, commands string) error {
 	cmd.Dir = filepath.Dir(origin)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true,
 		CmdLine: syscall.EscapeArg(origin) + ` -m -hs -slog "` + log +
-			`" -rs if (@V >= 10.4 && @V < 10.5) { ` + commands + ` }; doc -s; exit;`}
+			`" -rs if (@V >= 9.8) { ` + commands + ` }; doc -s; exit;`}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("Origin %s timed out: %w", job, ctx.Err())

@@ -1,12 +1,31 @@
 # OriginPlotRelay
 
-[English](README.md)
+[![Windows CI](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml/badge.svg)](https://github.com/zhiyaosu103/OriginPlotRelay/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg)](#兼容性与基线说明)
+[![Baseline: OriginPro 2027](https://img.shields.io/badge/Baseline-OriginPro%202027-C2410C.svg)](#兼容性与基线说明)
+[![Protocol: MCP](https://img.shields.io/badge/Protocol-MCP%20(stdio%20%2B%20HTTP)-0F766E.svg)](#系统架构)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8.svg)](go.mod)
 
-通过 MCP 在 Windows 上操作 OriginPro，导入数据、绘制可编辑的图并导出 PNG。Agent 按需查询操作参数。服务在执行前检查参数、文件访问范围和 Origin 会话。
+[English](README.md) · [故障排查](docs/troubleshooting.zh-CN.md) · [安全说明](SECURITY.md)
+
+OriginPlotRelay 通过 Model Context Protocol (MCP) 在 Windows 上连接客户端与 OriginPro，用于导入本地 CSV/Excel 数据、绘制可继续编辑的原生科研图、执行有界分析并导出经核验的 PNG 图像。独立的 Go 控制平面会在向 Origin 进程内 Bridge 下发任何指令前，逐层核验参数、文件目录边界、覆写策略与实时会话状态。
+
+## 系统架构
+
+OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origin-mcp daemon`）作为控制平面，与运行在 `Origin64.exe` 进程内的 Python / Origin C Bridge 解耦。MCP 客户端通过按场景隔离的轻量 stdio 代理接入，按需从内置 SQLite 目录检索契约，所有写操作在进入 Origin 前需经过四层默认拒绝（fail-closed）门禁。
+
+![OriginPlotRelay 系统架构图：展示前后端分离的 Go 控制平面、渐进式披露、四层执行门禁与 Origin 进程内 Bridge](docs/assets/architecture.svg)
+
+## 兼容性与基线说明
+
+- **已验证基线**：Windows x64、**OriginPro 2027**（`10.400131`，内嵌 Python 3.14，`originpro` 1.1.15）与 Go 1.27。仓库内置的 SQLite 目录（[origin-2027.sqlite](catalog/data/origin-2027.sqlite)）及样式元数据均采自该基线环境。
+- **其他版本 OriginPro**：安装与 Bridge 启动**不写死为 OriginPro 2027**。安装器最低面向 Origin `9.8+`（OriginPro 2021 及以上），Bridge 要求 `Origin64.exe` 进程内嵌 Python `3.10+`。但因作者本地仅安装 OriginPro 2027，没有其他版本的测试机器，**其余 OriginPro 版本未经实测，不做兼容性保证**。
+- **运行时自检**：执行 `origin-mcp doctor --ping-origin` 时，基线环境会返回 `baseline_verified: true`；其他版本不会阻断启动，但会返回 `compatibility_note` 提示。Data Connector 克隆导入能力（`native_clone_csv`）在 Origin `10.4+` 上开放。欢迎在其他版本实测后通过[版本兼容性反馈表](.github/ISSUE_TEMPLATE/origin_compatibility.yml)提交记录。
 
 ## 从源码运行
 
-需要 Go 1.27 和内嵌 Python 3.14 的 OriginPro 2027。关闭 Origin，在 PowerShell 中将安装路径改为本机路径，编译并注册一次 Bridge。
+在 Windows 上准备好 Go 1.27。先关闭 OriginPro，将下方 `$origin` 替换为本机 `Origin64.exe` 路径，编译并注册一次 Bridge App：
 
 ```powershell
 go build -o origin-mcp.exe ./cmd/origin-mcp
@@ -14,7 +33,7 @@ $origin = 'C:\Program Files\OriginLab\Origin2027\Origin64.exe'
 .\origin-mcp.exe install-origin-app --origin-exe $origin --app-suffix Relay
 ```
 
-打开 Origin，在 Apps 中点击 **Origin MCP v2 Bridge Start Relay**。运行以下命令并保持终端打开。
+打开 OriginPro，在 Apps 面板点击 **Origin MCP v2 Bridge Start Relay**。随后在 PowerShell 中检查连通性并启动本地守护服务（保持该终端运行）：
 
 ```powershell
 .\origin-mcp.exe doctor --ping-origin
@@ -22,7 +41,7 @@ $env:ORIGIN_MCP_ALLOWED_ROOTS = (Resolve-Path .\examples).Path
 .\origin-mcp.exe daemon
 ```
 
-在 MCP 客户端添加 stdio 服务，将下方路径换成本机编译出的程序路径。
+在 MCP 客户端中添加 stdio 代理配置（将程序路径替换为本机编译路径）：
 
 ```json
 {
@@ -35,43 +54,122 @@ $env:ORIGIN_MCP_ALLOWED_ROOTS = (Resolve-Path .\examples).Path
 }
 ```
 
+<details>
+<summary>多客户端接入与自定义端口说明（Claude Desktop / Cursor / Codex）</summary>
+
+- **Claude Desktop / Cursor / Codex**：将上方 JSON 加入客户端的 `mcpServers` 配置即可；请确保设置了 `ORIGIN_MCP_ALLOWED_ROOTS` 的 `origin-mcp.exe daemon` 终端保持运行。
+- **多场景配置**：可按需新增 `--scene data` 或 `--scene analysis` 配置项；若以出图为主，`--scene plot` 已支持在 `run_batch` 工作流中完成 CSV 导入与导出。
+- **自定义本地端口**：如果守护进程使用 `.\origin-mcp.exe daemon --listen 127.0.0.1:9000` 启动，客户端参数同步改为 `["daemon", "--scene", "plot", "--daemon", "127.0.0.1:9000"]`。
+
+</details>
+
 ## 试画一张光谱
 
-把下面的路径换成 [raman.csv](examples/raman.csv) 的实际绝对路径。
+将下方路径替换为你本机 [raman.csv](examples/raman.csv) 的绝对路径：
 
 > 在 Origin 中读入 C:/tools/OriginPlotRelay/examples/raman.csv，第一列作 X，第二列作 Y，画折线图。横轴标为 Raman shift (cm⁻¹)，纵轴标为 Normalized intensity。在同一目录导出 raman.png，保留已有文件。
 
-![MoS₂ 拉曼光谱](examples/plots/raman.png)
+<details>
+<summary>查看真实回执结构与覆写门禁拦截示例</summary>
 
-## 示例
+绘图工作流完成后，控制平面会返回精简回执，包含会话状态句柄、写入前后窗口变更摘要（`diff`）及导出 PNG 质检信息（以下图像指标取自仓库中的 `examples/plots/raman.png`）：
 
-| 输入数据 | Origin 导出图 | 画法 |
+```json
+{
+  "status": "completed",
+  "completed_count": 3,
+  "uri": "origin://state/h_01...",
+  "diff": {
+    "coverage": "complete",
+    "added": 2,
+    "changed": 0,
+    "removed": 0,
+    "windows": ["wks:Book1", "graph:Graph1"]
+  },
+  "summary": {
+    "figure": { "layers": 1, "plots": 1 }
+  },
+  "artifact": {
+    "format": "png",
+    "width": 2400,
+    "height": 1701,
+    "size_bytes": 37288,
+    "dpi": 300,
+    "sha256": "bbc28b5c399db2fe6b11d13227d3d69762c199ee497373395795d38707cceeaf"
+  }
+}
+```
+
+当目标路径已存在且未显式允许覆写（`overwrite: false`）时，第 2 层门禁会在调用 Origin 之前直接拒绝并返回下一步建议：
+
+```json
+{
+  "error": {
+    "code": "overwrite_required",
+    "message": "The target already exists and overwrite is false.",
+    "recoverable": false,
+    "next_actions": ["choose a new filename or explicitly allow overwrite"],
+    "contract": "origin://contracts/plot/export_graph"
+  }
+}
+```
+
+</details>
+
+## 示例图集
+
+以下四张图均由 OriginPro 基于公开科研数据集直接生成。我们在 OriginPro 2027 中重新打开全部四个工程，核对每条曲线仍绑定至原始工作表数据列，并重新导出 PNG，像素与首次导出完全一致。数据来源、许可与列映射详见 [examples/README.md](examples/README.md)。
+
+| [MoS₂ 拉曼光谱](examples/raman.csv) | [原位紫外-可见吸收（三组电位）](examples/uv-vis.csv) |
+| :---: | :---: |
+| ![MoS₂ 拉曼光谱](examples/plots/raman.png) | ![原位紫外-可见吸收光谱](examples/plots/uv-vis.png) |
+| A 列为拉曼位移，B 列为归一化强度 | B、C、D 列共用 A 列波长 |
+
+| [电化学循环伏安（pH 12.2–14.0）](examples/electrochem.csv) | [电流密度与纵向标准差误差棒](examples/stdev.csv) |
+| :---: | :---: |
+| ![电化学循环伏安曲线](examples/plots/electrochem.png) | ![电流密度与标准差误差棒图](examples/plots/stdev.png) |
+| 每两列为一组 XY，完整保留回扫采集顺序 | 每三列依次为电位、电流密度与标准差 |
+
+## 场景与能力速览
+
+每个场景默认提供 4 个基础工具（`lookup_contract`、`inspect_state`、`run_batch`、`inspect_visual`），并按场景增量加载对应动作，单个会话保持在 4 到 7 个工具以内：
+
+| 场景 | 增量工具 | 适用任务 |
 | --- | --- | --- |
-| [拉曼](examples/raman.csv) | [单条光谱](examples/plots/raman.png) | 第一列为拉曼位移，第二列为归一化强度 |
-| [紫外可见吸收](examples/uv-vis.csv) | [多条光谱](examples/plots/uv-vis.png) | B、C、D 列共用 A 列波长 |
-| [电化学](examples/electrochem.csv) | [三组曲线](examples/plots/electrochem.png) | 每两列为一组 XY，保留采集顺序 |
-| [电流密度与标准差](examples/stdev.csv) | [纵向误差棒](examples/plots/stdev.png) | 每三列依次为电位、电流密度和电流密度标准差 |
+| `core` | *（仅 4 个基础工具）* | Bridge 健康检查、工程状态快照、契约与文档检索、批量工作流 |
+| `data` | `import_ref`、`transform_ref`、`matrix_io` | 本地 CSV/Excel 导入、工作簿克隆导入（`10.4+`）、条件筛选、有界工作表与矩阵读写 |
+| `plot` | `compile_figure`、`plot_quick`、`export_figure` | 声明式 `FigureSpec` 预检编译（dry-run）、多步成图工作流、快速 XY 绘图、受控 PNG 导出 |
+| `analysis` | `run_analysis`、`run_script`、`manage_task` | 线性拟合、非线性拟合（含 `ShirleyVoigt` 分峰）、寻峰、安全 LabTalk 标量查询、受控异步任务 |
 
-[数据来源和列选择](examples/README.md)。四个工程在 OriginPro 2027 中重新打开后，曲线仍绑定到对应数据列，重新导出的 PNG 与首次导出的图像像素一致。
+## Agent 如何安全地操作 Origin
 
-## Agent 如何操作 Origin
+- **渐进式披露**：客户端按场景加载工具，避免一次性塞入过多定义。出图时只需读取一次 `origin://contracts/plot/figure_spec` 并提交 `run_batch.figure`；遇到其他操作时再调用 `lookup_contract` 按需查询可执行路由、参数 Schema、样式或官方文档。
+- **四层放行门禁**：所有请求进入 Origin 前由 Go 控制平面依次把关：(1) 场景路由、严格 JSON Schema、规模上限与 LabTalk 注入字符拦截；(2) `ORIGIN_MCP_ALLOWED_ROOTS` 目录白名单规范化校验与显式覆写控制；(3) 受 Windows ACL 保护的 `bridge.json` 租约心跳、PID 与实时能力集校验；(4) 受支持的原生探索操作需先经 `native_preview` 生成摘要，再由本机人工在 90 秒内单次确认。自定义 Python 或 LabTalk 脚本永不自动执行，只落盘 `.review.json` 供人工审阅。
+- **结果核对与回读**：写操作前后自动对比窗口快照（`pkg/diff`），导出 PNG 自动检查分辨率、DPI、边缘裁剪与 SHA-256（`pkg/qa`），并由 Origin C 原生回读曲线绑定的 `source_range`。若写入中途断开，请先调用 `inspect_state` 检查工程再决定是否重试。回读可确认数据列绑定正确，但选列与拟合模型的科学合理性仍需研究者自行判断。
 
-**渐进式披露**。客户端按场景加载工具。上面的 `plot` 配置支持绘图，也能在工作流中导入文件。另有 `core`、`data` 和 `analysis` 场景。画图时读取一次 `origin://contracts/plot/figure_spec`，再调用 `run_batch.figure`。需要查找其他操作时，用 `lookup_contract` 获取参数说明。多步任务可通过 `run_batch.workflow` 一次提交，省去反复截图和点击菜单。
+## 与 Ge-Shun/origin-mcp 的关系
 
-**执行检查**。服务先核对工具、参数和文件范围，再检查 Bridge 会话与所需能力。上面的设置只允许在示例目录导入和导出文件。如果目标文件已存在且未允许覆盖，导出返回 `overwrite_required`。之前创建的图可能仍在工程中。
+本项目复用了 [Ge-Shun/origin-mcp](https://github.com/Ge-Shun/origin-mcp) 的工具定义、样式元数据、文档索引及 Bridge 图标与声明（详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。在此基础上，OriginPlotRelay 新增了前后端分离的 Go 控制平面与按场景 stdio 代理、内置 SQLite 目录的渐进式契约披露、四层执行门禁（参数、路径/覆写、会话租约、原生操作人工确认）、声明式批量成图编译以及 Origin C 曲线源列回读验证。
 
-**结果核对**。需要详情时，用 `inspect_state` 查看状态和图层数据来源。写入时若断开连接，先检查工程，再决定是否重试。数据绑定正确与否可以核对，选列和拟合是否合理仍需使用者判断。
+## 停止、卸载与故障排查
 
-**原生操作**。受支持的探索操作可以预览，执行需在本机单次批准。仅在可信的临时工程中使用。Origin 进程拥有当前用户的文件权限。脚本提案只写入审阅文件。
+按 `Ctrl+C` 停止本地守护服务，并在 OriginPro 中点击 **Origin MCP v2 Bridge Stop Relay**。如需卸载 App，请先关闭 OriginPro，再执行：
 
-## 停止与卸载
+```powershell
+.\origin-mcp.exe uninstall-origin-app --origin-exe $origin --app-suffix Relay
+```
 
-按 Ctrl+C 停止服务，在 Origin 中点击 **Origin MCP v2 Bridge Stop Relay**。如需卸载，关闭 Origin 后在原终端执行 `./origin-mcp.exe uninstall-origin-app --origin-exe $origin --app-suffix Relay`。
+常见错误码（`bridge_unavailable`、`path_denied`、`overwrite_required`、`bridge_update_required`、非 2027 版本排查或写入中断恢复）请查阅 [docs/troubleshooting.zh-CN.md](docs/troubleshooting.zh-CN.md)。
 
-## 开发
+## 开发与测试
 
-运行 `go test ./...` 和 `go vet ./...`。仓库已包含 SQLite 目录。使用新文件名运行 `go run ./cmd/build-catalog -output rebuilt.sqlite` 可离线重建。测试会将重建结果与内嵌目录逐字节比较。
+在无需安装 OriginPro 的环境下即可运行 Go 单元测试与静态检查：
 
-本项目使用了 [Ge-Shun/origin-mcp](https://github.com/Ge-Shun/origin-mcp) 的工具定义、样式元数据、文档索引和 Bridge 资源。详见[第三方说明](THIRD_PARTY_NOTICES.md)。
+```powershell
+go test -count=1 ./...
+go vet ./...
+```
 
-[MIT 许可证](LICENSE) · [数据许可](examples/README.md)
+仓库已内嵌 SQLite 目录（[catalog/data/origin-2027.sqlite](catalog/data/origin-2027.sqlite)）。如需离线重建，请使用新文件名运行 `go run ./cmd/build-catalog -output rebuilt.sqlite`，目录测试会将重建产物与内置文件逐字节比对。
+
+[MIT 许可证](LICENSE) · [数据许可](examples/README.md) · [第三方说明](THIRD_PARTY_NOTICES.md)

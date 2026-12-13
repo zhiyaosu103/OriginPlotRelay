@@ -1,0 +1,49 @@
+name: OriginPro version compatibility report
+description: Share test results on an OriginPro version other than the OriginPro 2027 baseline
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        OriginPro 2027 (`10.4.x`, embedded Python 3.14) is the only hardware-verified baseline.
+        If you tried OriginPlotRelay on another OriginPro release (`9.8+`), please share your findings here (redact local usernames and `bridge.json` tokens).
+
+  - type: input
+    id: origin_version
+    attributes:
+      label: OriginPro version and build
+      placeholder: "e.g., OriginPro 2025b (10.2.x) / OriginPro 2026 (10.3.x)"
+    validations:
+      required: true
+
+  - type: input
+    id: python_version
+    attributes:
+      label: Embedded Python and originpro package versions
+      placeholder: "e.g., Python 3.11.x, originpro 1.1.x"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: What worked on this version?
+      options:
+        - label: "`origin-mcp install-origin-app --origin-exe ...` registered both Bridge Apps"
+        - label: "Bridge started inside OriginPro (`Origin MCP v2 Bridge Start Relay`)"
+        - label: "`origin-mcp doctor --ping-origin` succeeded"
+        - label: "`native_init.loaded` was `true` (`native_origin.c` compiled)"
+        - label: "Importing CSV and plotting `examples/raman.csv` succeeded"
+        - label: "Exporting PNG and reopening the `.opju` project preserved curve column bindings"
+
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: Redacted output of `origin-mcp doctor --ping-origin`
+      render: json
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes or failures observed
+      description: Mention any errors, missing capabilities, or workarounds.

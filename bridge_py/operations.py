@@ -6,6 +6,7 @@ import os
 import platform
 import re
 import struct
+import sys
 import tempfile
 import uuid
 import time
@@ -78,7 +79,7 @@ class Operations:
         try:
             load_native_origin(self.origin)
             self.native_origin_loaded = True
-            self.native_clone_loaded = self.origin.lt_float("@V") == 10.400131
+            self.native_clone_loaded = self.origin.lt_float("@V") >= 10.4
         except BridgeError as exc:
             self.native_origin_error = exc
         finally:
@@ -89,18 +90,27 @@ class Operations:
             raise self.native_origin_error or BridgeError("native_origin_unavailable", "The native Origin adapter is unavailable.")
 
     def runtime(self):
-        return {
+        origin_version = self.origin.lt_float("@V")
+        baseline_verified = 10.4 <= origin_version < 10.5 and sys.version_info[:2] == (3, 14)
+        info = {
             "origin_pid": os.getpid(),
             "native_init": {"ms": getattr(self, "init_ms", None), "loaded": self.native_origin_loaded,
                             "error": str(self.native_origin_error) if self.native_origin_error else None},
-            "origin_version": str(self.origin.lt_float("@V")),
+            "origin_version": str(origin_version),
             "python_version": platform.python_version(),
             "originpro_version": importlib.metadata.version("originpro"),
+            "baseline_verified": baseline_verified,
             "capabilities": sorted(PRIMITIVES | NATIVE_CORE | self.native_capabilities() | {
                 "batch_exec", "submit_task", "task_status", "cancel_task", GUARDED_EXPORT, GUARDED_FIT,
                 GUARDED_PEAKS, NATIVE_CSV, NATIVE_EXCEL, "l2_workflow",
             }),
         }
+        if not baseline_verified:
+            info["compatibility_note"] = (
+                "OriginPro 2027 (10.4.x) with embedded Python 3.14 is the verified baseline; "
+                "other OriginPro versions are untested and unguaranteed."
+            )
+        return info
 
     def native_capabilities(self):
         if not self.native_origin_loaded:

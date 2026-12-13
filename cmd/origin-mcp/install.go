@@ -147,7 +147,7 @@ func stageOriginApps(stage, upstream string, names [2]string) error {
 		if err := os.Mkdir(entry.dir, 0755); err != nil {
 			return err
 		}
-		manifest := fmt.Sprintf("[Package]\nID=0\nType=1\nName=%s\nVersion=10.1.0\nCategory=Import and Export\n\n[Origin]\nVersion=10.4\nPro=1\n\n[App]\nIcon=AppIcon.png\nLaunchScript=launch.ogs\n\n[AppEnable]\nAlways=1\n\n[Files]\nEncryptC=0\nLZ4=0\n", entry.name)
+		manifest := fmt.Sprintf("[Package]\nID=0\nType=1\nName=%s\nVersion=10.1.0\nCategory=Import and Export\n\n[Origin]\nVersion=9.8\nPro=1\n\n[App]\nIcon=AppIcon.png\nLaunchScript=launch.ogs\n\n[AppEnable]\nAlways=1\n\n[Files]\nEncryptC=0\nLZ4=0\n", entry.name)
 		if err := os.WriteFile(filepath.Join(entry.dir, "package.ini"), []byte(manifest), 0644); err != nil {
 			return err
 		}
