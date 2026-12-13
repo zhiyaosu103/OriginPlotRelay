@@ -1,3 +1,5 @@
+//go:build ignore
+
 #include <Origin.h>
 #include <../OriginLab/okThemeID.h>
 

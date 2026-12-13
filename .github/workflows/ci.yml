@@ -23,11 +23,8 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Build CLI and catalog builder
-        run: |
-          go build ./cmd/origin-mcp
-          go build ./cmd/origin-mcpd
-          go build ./cmd/build-catalog
+      - name: Build all packages and commands
+        run: go build ./...
 
       - name: Run go vet
         run: go vet ./...
