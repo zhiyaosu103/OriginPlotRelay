@@ -3,7 +3,7 @@ param([string]$Output = (Join-Path (Split-Path $PSScriptRoot) 'release'))
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $null = New-Item -ItemType Directory -Path $Output -Force
-$id = 'OriginPlotRelay-v11.0.0-windows-amd64'
+$id = 'OriginPlotRelay-v11.1.0-windows-amd64'
 $folder = Join-Path $Output ($id + '-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path "$folder\bridge_py","$folder\tools","$folder\docs" -Force
 Push-Location $repo

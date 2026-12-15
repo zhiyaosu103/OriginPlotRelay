@@ -75,7 +75,6 @@ if ($Apply -and ($changed -or $hookChange -or $update)) {
     $swapped = $false
     $committed = $false
     $oldHook = if (Test-Path -LiteralPath $eventFile) { [IO.File]::ReadAllBytes($eventFile) }
-    $wasRunning = $false
     $lock = [Threading.Mutex]::new($false, 'Local\OriginPlotRelay-Update')
     if (!$lock.WaitOne(0)) { throw 'Another installation is in progress.' }
     try {
@@ -96,18 +95,7 @@ if ($Apply -and ($changed -or $hookChange -or $update)) {
                 $log = Join-Path $Runtime 'startup.log'
                 if (Test-Path -LiteralPath $log) { Copy-Item -LiteralPath $log -Destination $stage }
                 $running = @(Get-CimInstance Win32_Process -Filter "Name='origin-mcp.exe'" | Where-Object ExecutablePath -eq $exe)
-                foreach ($proc in $running) {
-                    if ($proc.CommandLine -notmatch '^(?:"[^"]+"|\S+)\s+daemon(?:\s+--listen\s+127\.0\.0\.1:8765)?\s*$') {
-                        throw 'Close clients using this installation before updating.'
-                    }
-                }
-                foreach ($proc in $running) {
-                    $p = Get-Process -Id $proc.ProcessId
-                    if ($p.Path -ne $exe) { throw 'Daemon changed during update.' }
-                    Stop-Process -InputObject $p
-                    if (!$p.WaitForExit(5000)) { throw 'Daemon did not exit.' }
-                    $wasRunning = $true
-                }
+                if ($running.Count) { throw 'Close Origin and clients using this installation before updating.' }
                 [IO.Directory]::Move($Runtime,$previous)
             }
             [IO.Directory]::Move($stage,$Runtime)
@@ -135,9 +123,6 @@ if ($Apply -and ($changed -or $hookChange -or $update)) {
     } finally {
         $lock.ReleaseMutex()
         $lock.Dispose()
-        if ($wasRunning -and (Test-Path -LiteralPath $exe)) {
-            Start-Process -FilePath $exe -ArgumentList 'daemon' -WorkingDirectory $Runtime -WindowStyle Hidden
-        }
         foreach ($dir in $stage,$previous) {
             if ($dir -eq $previous -and !$committed) { continue }
             if (Test-Path -LiteralPath $dir) {

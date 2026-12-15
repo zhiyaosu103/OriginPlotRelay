@@ -1,57 +1,29 @@
 package daemoncmd
 
 import (
-	"context"
-	"net"
-	"os"
-	"os/exec"
-	"path/filepath"
-
-	"sync"
-	"syscall"
-	"time"
-
+	"errors"
 	"golang.org/x/sys/windows"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
-func autoStarter(address string) func(context.Context) error {
-	var mu sync.Mutex
-	return func(ctx context.Context) error {
-		mu.Lock()
-		defer mu.Unlock()
-		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		// Another proxy or the Origin hook may already have won the bind.
-		listener, err := net.Listen("tcp4", address)
-		if err == nil {
-			listener.Close()
-			exe, err := os.Executable()
-			if err != nil {
-				return err
-			}
-			cmd := exec.Command(exe, "daemon", "--listen", address)
-			cmd.Dir = filepath.Dir(exe)
-			cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
-			// Nil stdio prevents the daemon from keeping harness pipes open.
-			if err := cmd.Start(); err != nil {
-				return err
-			}
-			if err := cmd.Process.Release(); err != nil {
-				return err
-			}
-		}
-		dialer := net.Dialer{Timeout: 150 * time.Millisecond}
-		for {
-			conn, err := dialer.DialContext(ctx, "tcp4", address)
-			if err == nil {
-				conn.Close()
-				return nil
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(50 * time.Millisecond):
-			}
-		}
+// Keep a kernel handle so a recycled PID cannot keep the service alive.
+func watchOrigin(stop func()) error {
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(os.Getppid()))
+	if err != nil {
+		return err
 	}
+	buf := make([]uint16, 32768)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil || !strings.EqualFold(filepath.Base(windows.UTF16ToString(buf[:n])), "Origin64.exe") {
+		windows.CloseHandle(h)
+		return errors.New("open Origin to start the daemon")
+	}
+	go func() {
+		defer windows.CloseHandle(h)
+		windows.WaitForSingleObject(h, windows.INFINITE)
+		stop()
+	}()
+	return nil
 }

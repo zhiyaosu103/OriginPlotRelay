@@ -10,8 +10,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -25,12 +23,11 @@ import (
 	"origin-mcp/pkg/state"
 )
 
-const Version = "11.0.0"
+const Version = "11.1.0"
 
 type Health struct {
 	Service string `json:"service"`
 	Version string `json:"version"`
-	Roots   int    `json:"allowed_root_count"`
 }
 
 var scenes = []string{"core", "data", "plot", "analysis"}
@@ -42,6 +39,7 @@ type Daemon struct {
 	state   stateStore
 	refs    state.Registry
 	origin  chan struct{}
+	address string
 	confirm func(string) bool
 }
 
@@ -56,17 +54,13 @@ func New(ctx context.Context, db *catalog.Catalog, backend gate.Bridge, roots st
 
 func ValidScene(scene string) bool { return slices.Contains(scenes, scene) }
 
-func (d *Daemon) Handler() http.Handler {
+func Coordinator() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(Health{"OriginPlotRelay", Version, d.gate.RootCount()})
-	})
-	for _, scene := range scenes {
-		server := sync.OnceValue(func() *mcp.Server { return d.sceneServer(scene) })
-		mux.Handle("/mcp/"+scene, mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server() },
-			&mcp.StreamableHTTPOptions{JSONResponse: true, SessionTimeout: 10 * time.Minute, MaxRequestBodyBytes: 1 << 20}))
-	}
+	coordinate(mux)
+	return loopback(mux)
+}
+
+func loopback(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if name, _, err := net.SplitHostPort(host); err == nil {
@@ -208,6 +202,9 @@ func (d *Daemon) actionTool(server *mcp.Server, name, description string) {
 }
 
 func (d *Daemon) acquire(ctx context.Context) (func(), error) {
+	if d.address != "" {
+		return reserve(ctx, d.address)
+	}
 	select {
 	case d.origin <- struct{}{}:
 		return func() { <-d.origin }, nil
@@ -259,7 +256,7 @@ func (d *Daemon) inspectState(ctx context.Context, session *mcp.ServerSession, i
 				caps = []string{}
 			}
 		}
-		return map[string]any{"status": "ready", "capabilities": caps, "origin_pid": lease.OriginPID, "generation": lease.Generation}, nil
+		return map[string]any{"status": "ready", "workspace_root_count": d.gate.RootCount(), "capabilities": caps, "origin_pid": lease.OriginPID, "generation": lease.Generation}, nil
 	case "windows":
 		if len(in.WindowKeys) == 0 || len(in.WindowKeys) > 32 {
 			return nil, gate.Reject("size_limit", "Supply 1 to 32 window keys.", "", false, "narrow the window selection")

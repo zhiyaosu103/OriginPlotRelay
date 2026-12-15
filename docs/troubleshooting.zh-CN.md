@@ -21,11 +21,11 @@
 
 ### `bridge_update_required`
 
-检查 `doctor --ping-origin` 的 `native_init` 和能力列表。更新时关闭 Origin、所有客户端和 daemon，用同一份源码重新编译并在原位置执行安装脚本。
+检查 `doctor --ping-origin` 的 `native_init` 和能力列表。更新时关闭 Origin 和所有客户端，用同一份源码重新编译并在原位置执行安装脚本。
 
 ### `path_denied`
 
-将用户环境变量 `ORIGIN_MCP_ALLOWED_ROOTS` 设为允许的本地工作目录，多个目录用分号分隔。退出客户端、Origin 及常驻 daemon，重新启动以加载新值。
+首次文件操作时，客户端通过 MCP 表单请求确认本地工作目录。检查或修改路径后提交。授权限当前 stdio 会话及该目录的子目录。切换目录需要重新连接 MCP。不支持表单或未确认时会拒绝文件访问。
 
 ### `overwrite_required`
 
@@ -37,7 +37,7 @@
 - **原因**：写操作指令发往 Bridge 后连接超时或意外中断，服务端无法确认 Origin 内部是否已完成变更。
 - **处理**：切勿盲目重复提交写入。先调用 `inspect_state`（`scope: "project"` 或 `"windows"`）或直接查看 OriginPro 窗口，确认工程当前状态后再决定继续或清理。
 
-### MCP 客户端提示 `Cannot reach the local Origin MCP daemon`
+### MCP 客户端提示 `origin_unavailable`
 检查各客户端的命令是否均指向安装脚本输出的同一程序，参数应为 `stdio --scene plot`。核对 8765 的监听进程和安装路径。若端口已被其他程序占用，服务不会替换它。
 
 ### `permission_denied` 或 `permission_expired`（原生探索操作）

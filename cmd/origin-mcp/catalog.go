@@ -37,7 +37,7 @@ func serveCatalog(args []string, output, diagnostics io.Writer) error {
 	if err != nil {
 		return err
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "origin-mcp-catalog", Version: "11.0.0"}, &mcp.ServerOptions{
+	server := mcp.NewServer(&mcp.Implementation{Name: "origin-mcp-catalog", Version: "11.1.0"}, &mcp.ServerOptions{
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Resources: &mcp.ResourceCapabilities{}},
 	})
 	catalogmcp.Register(server, database, nil)

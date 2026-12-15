@@ -57,7 +57,7 @@
 <path d="M 49.59 191.06 Q 143.41 192.58 234.81 190.59 M 233.37 191.35 Q 244.09 191.08 243.61 201.51 M 243.61 200.65 Q 242.96 227.34 243.63 254.96 M 244.31 255.16 Q 243.66 265.79 233.97 264.92 M 234.12 265.69 Q 142.6 264.43 50.32 264.86 M 50.4 265.36 Q 39.18 265.49 40.41 254.9 M 39.33 255.19 Q 38.84 227.13 39.65 200.94 M 40.6 200.8 Q 39.68 190.66 50.18 190.41 M 50.34 191.38 Q 142.46 190.74 234.41 191.63 M 233.81 190.86 Q 243.71 190.49 244.36 201.12 M 244.15 201.49 Q 242.65 226.77 243.42 254.85 M 244.34 255.33 Q 244.54 264.32 234.14 264.56 M 234.43 264.46 Q 142.2 263.99 49.78 265.58 M 50.32 264.82 Q 40.67 264.44 40.35 255.38 M 39.55 255.53 Q 40.81 229.76 40.48 201.65 M 40.44 201.4 Q 40.49 191.4 49.69 191.39" fill="none" stroke="#2DD4BF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
 
 <path d="M 50.86 220.99 Q 59.59 221.36 69.23 220.96 M 63.98 215.77 Q 66.86 218.82 69.01 220.94 M 64.12 225.95 Q 66.71 223.69 69.07 221.07 M 69.1 233.84 Q 59.6 234.17 51.07 234.12 M 56.03 229.11 Q 53.89 231.21 51.07 234.11 M 56.17 239.16 Q 53.5 236.47 50.99 233.82" fill="none" stroke="#2DD4BF" stroke-width="1.85" stroke-linecap="round"/>
-<text x="80" y="216" class="node-title">Scene Proxy</text>
+<text x="80" y="216" class="node-title">MCP Session</text>
 <text x="80" y="235" class="node-sub">core · data · plot · analysis</text>
 <text x="80" y="252" class="node-sub">4–7 tools / scene</text>
 <path d="M 141.44 269.12 Q 142.03 303 142.37 337.51" fill="none" stroke="#8B949E" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="7 5"/>
@@ -166,7 +166,7 @@
 <path d="M 245.88 228.53 Q 311.94 227.43 380.88 228.24 M 246.2 227.75 Q 314.43 227.61 381.43 227.4" fill="none" stroke="#2DD4BF" stroke-width="2.25" stroke-linecap="round"/>
 <path d="M 372.98 232.84 Q 376.62 229.88 380.7 228.02 M 372.8 232.45 Q 377.11 230.56 381.22 228.22 M 372.54 223.37 Q 376.62 226.02 380.89 227.67 M 372.8 223.08 Q 377.16 224.83 381.28 227.7" fill="none" stroke="#2DD4BF" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="264" y="202" width="86" height="19" rx="4" fill="#0D1117"/>
-<text x="307" y="216" text-anchor="middle" class="edge">Loopback HTTP</text>
+<text x="307" y="216" text-anchor="middle" class="edge">Session Gate</text>
 <rect x="275" y="236" width="64" height="17" rx="4" fill="#0D1117"/>
 <text x="307" y="249" text-anchor="middle" class="edge-sub">127.0.0.1</text>
 <path d="M 825.65 227.57 Q 890.91 229.46 958.3 228.69 M 825.54 227.86 Q 892.4 228.93 959.07 228.54" fill="none" stroke="#2DD4BF" stroke-width="2.25" stroke-linecap="round"/>

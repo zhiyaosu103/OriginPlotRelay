@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg)](#compatibility-and-baseline)
 [![Baseline: OriginPro 2027](https://img.shields.io/badge/Baseline-OriginPro%202027-C2410C.svg)](#compatibility-and-baseline)
-[![Protocol: MCP](https://img.shields.io/badge/Protocol-MCP%20(stdio%20%2B%20HTTP)-0F766E.svg)](#architecture)
+[![Protocol: MCP](https://img.shields.io/badge/Protocol-MCP%20(stdio)-0F766E.svg)](#architecture)
 [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8.svg)](go.mod)
 
 [简体中文](README.zh-CN.md) · [Troubleshooting](docs/troubleshooting.md) · [Security](SECURITY.md)
@@ -13,7 +13,7 @@ OriginPlotRelay connects a Model Context Protocol (MCP) client to OriginPro on W
 
 ## Architecture
 
-OriginPlotRelay separates the MCP control plane (`origin-mcp daemon`) from the in-process OriginPro Bridge (`bridge_py` running inside `Origin64.exe`). Clients connect through a lightweight stdio proxy scoped to one scene, look up contracts on demand from a bundled SQLite catalog, and pass through four fail-closed execution gates before Origin executes a write.
+Each stdio session serves one scene and checks file access against its own workspace. Origin starts the Bridge and a loopback daemon that serializes project writes across sessions.
 
 <p align="center">
   <picture>
@@ -33,7 +33,7 @@ OriginPlotRelay separates the MCP control plane (`origin-mcp daemon`) from the i
 
 Download the Windows x64 ZIP from [GitHub Releases](https://github.com/zhiyaosu103/OriginPlotRelay/releases/latest), check the supplied SHA-256 digest and extract it. Close Origin and MCP clients. When migrating to v11, remove previous Start and Stop Apps and client-specific installations. All clients share one runtime.
 
-Set the user variable `ORIGIN_MCP_ALLOWED_ROOTS` to your working directories, separated by semicolons. File access is denied by default. Restart clients, Origin and the daemon after changing this setting.
+On first file use, review or edit the directory in the MCP elicitation form. Access covers that directory and its descendants for this stdio session. Reconnect to change directories. Clients without form elicitation and sessions without approval cannot access files.
 
 Run the following command in PowerShell 7. Omit `-Apply` to preview. The installer verifies files and updates the runtime in place. For source builds, first use Go 1.27 to run `go build -trimpath -o origin-mcp.exe ./cmd/origin-mcp`.
 
@@ -41,7 +41,7 @@ Run the following command in PowerShell 7. Omit `-Apply` to preview. The install
 .\tools\OriginStartup.ps1 -Apply
 ```
 
-The script registers a startup event in the user’s `Origin.ini` and backs up the file before changing it. Opening Origin starts the Bridge on the UI thread and a background daemon on `127.0.0.1:8765`. A client opened first can start the same daemon and list tools. Open Origin to work with a project. When several instances run, the first one to acquire the lock serves requests.
+The installer registers an event in Origin.ini and backs up the file before changing it. Opening Origin starts the Bridge and daemon on 127.0.0.1:8765. Clients can list tools before Origin opens. When the active Origin process exits, its daemon exits too. Another open instance takes over automatically.
 
 Use the absolute `Exe` path printed by the script for every MCP client.
 
@@ -56,7 +56,7 @@ Use the absolute `Exe` path printed by the script for every MCP client.
 }
 ```
 
-Available scenes are `core`, `data`, `plot`, and `analysis`. Origin checks the daemon about every 10 seconds. The proxy can renew expired sessions. Refresh project references after reconnecting and inspect the project before retrying any write whose outcome is unknown.
+Available scenes are `core`, `data`, `plot` and `analysis`. Refresh project references after reconnecting. Inspect the project before retrying a write with an unknown outcome.
 
 ## Plot and export in one call
 
@@ -76,7 +76,7 @@ Pass this to `run_batch` for an XY plot of the first two CSV columns. No contrac
 
 For an existing graph call `export_figure` with `{"graph_name":"Graph1","paths":["C:/plots/figure.svg"]}`. Omit the name for OPJU alone. OPJU copies the entire open project including unrelated sheets and graphs, preserving the original save path. Width and DPI apply only to PNG. Specify at most one path per format. Overwriting is off by default. After an interruption, inspect the receipt for completed outputs.
 
-Run the installed `origin-mcp.exe doctor` to check the daemon, Bridge and number of allowed directories. Use `doctor --ping-origin` for a direct Origin runtime check.
+Run `origin-mcp.exe doctor` to check the daemon and Bridge. Use `inspect_state` with scope `health` to see the workspace directory count in your MCP session.
 
 ## Try a spectrum
 
@@ -87,7 +87,7 @@ Replace the file path below with the absolute path to [raman.csv](examples/raman
 <details>
 <summary>Sample receipt and overwrite-gate rejection (actual response shapes)</summary>
 
-After executing a figure workflow, the daemon returns a compact receipt with a session state URI, pre/post window diff summary, and PNG artifact inspection (`examples/plots/raman.png` metadata shown below):
+After executing a figure workflow, the session returns a compact receipt with a session state URI, pre/post window diff summary, and PNG artifact inspection (`examples/plots/raman.png` metadata shown below):
 
 ```json
 {
@@ -159,16 +159,16 @@ Every scene exposes 4 shared tools (`lookup_contract`, `inspect_state`, `run_bat
 ## How the agent works with Origin
 
 - **Progressive disclosure:** Rather than loading every Origin operation upfront, the client loads one scene. For figures, it reads `origin://contracts/plot/figure_spec` once and calls `run_batch.figure`. For other actions, it calls `lookup_contract` to retrieve executable routes, schemas, styles, or Origin documentation on demand.
-- **Four-layer execution gate:** Before any command reaches Origin, the Go daemon checks (1) scene routing, strict JSON Schema, size limits, and LabTalk injection characters; (2) canonical paths inside `ORIGIN_MCP_ALLOWED_ROOTS` and explicit overwrite flags; (3) the owner-ACL `bridge.json` lease, PID, and live Bridge capabilities; and (4) for supported exploratory native operations, a `native_preview` SHA-256 digest plus one-time local confirmation (90 s expiry). Custom Python or LabTalk proposals never execute automatically and are saved as `.review.json` files for manual review.
+- **Four-layer execution gate:** Before any command reaches Origin, the Go session checks (1) scene routing, strict JSON Schema, size limits, and LabTalk injection characters; (2) canonical paths inside the session workspace and explicit overwrite flags; (3) the owner-ACL `bridge.json` lease, PID, and live Bridge capabilities; and (4) for supported exploratory native operations, a `native_preview` SHA-256 digest plus one-time local confirmation (90 s expiry). Custom Python or LabTalk proposals never execute automatically and are saved as `.review.json` files for manual review.
 - **Verification and readback:** Writes capture pre/post window snapshots (`pkg/diff`), exported PNGs run through dimension/DPI/clipping/SHA-256 checks (`pkg/qa`), and Origin C reads back exact curve `source_range` bindings. If a write disconnects mid-flight, call `inspect_state` before retrying. Readback confirms column bindings, while scientific choices such as column selection and fit models remain yours.
 
 ## Relation to Ge-Shun/origin-mcp
 
-OriginPlotRelay reuses tool definitions, style metadata, documentation references, and Bridge icons/notices from [Ge-Shun/origin-mcp](https://github.com/Ge-Shun/origin-mcp) (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). On top of those assets, OriginPlotRelay introduces a separated Go control-plane daemon with scene-based stdio proxying, progressive contract disclosure from a bundled SQLite catalog, a four-layer execution gate (schema, path allowlist, lease/capability, and local native-operation approval), declarative batch figure compilation, and native Origin C source-column readback.
+OriginPlotRelay reuses tool definitions, style metadata, documentation references, and Bridge icons/notices from [Ge-Shun/origin-mcp](https://github.com/Ge-Shun/origin-mcp) (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). On top of those assets, OriginPlotRelay introduces scene-based stdio servers with a shared coordinator, progressive contract disclosure from a bundled SQLite catalog, a four-layer execution gate (schema, path allowlist, lease/capability, and local native-operation approval), declarative batch figure compilation, and native Origin C source-column readback.
 
 ## Disable and troubleshoot
 
-The daemon stays up when Origin exits. To disable startup, close clients and Origin, run `.\tools\OriginStartup.ps1 -Disable -Apply`, remove the client entries and stop the daemon from this installation. To uninstall, then delete `%LOCALAPPDATA%\OriginPlotRelay\runtime`.
+To disable startup, close clients and Origin, run `.\tools\OriginStartup.ps1 -Disable -Apply` and remove the client entries. To uninstall, then delete `%LOCALAPPDATA%\OriginPlotRelay\runtime`.
 
 For common errors (`bridge_unavailable`, `path_denied`, `overwrite_required`, `bridge_update_required`, non-2027 OriginPro behavior, or interrupted writes), see [docs/troubleshooting.md](docs/troubleshooting.md).
 

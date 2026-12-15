@@ -5,7 +5,7 @@
 OriginPlotRelay is designed for **local, single-user Windows workstations**:
 
 - **Loopback only:** Both the Go daemon (`127.0.0.1:8765`, with `Host` and `Origin` checks) and the Origin Bridge TCP listener bind strictly to loopback. Do not expose the daemon port to a LAN or public network.
-- **File boundaries:** File imports, exports, and handoff files are restricted to directories listed in `ORIGIN_MCP_ALLOWED_ROOTS` (canonicalized local paths, no UNC shares or symlink escapes). Keep `ORIGIN_MCP_ALLOWED_ROOTS` scoped to a dedicated working directory rather than a drive root or your entire user profile.
+- **File access.** On first file use, review or edit the directory in the MCP elicitation form. Access covers that directory and its descendants for this stdio session. Reconnect to change directories. Clients without form elicitation and sessions without approval cannot access files. Use trusted clients. Each session enforces canonical local paths. Sessions share the open Origin project and OPJU exports include the entire project.
 - **Process privileges:** `Origin64.exe` runs with your normal Windows user account permissions. Use a disposable or trusted temporary Origin project when testing exploratory native operations (`native_preview` / `native_execute`).
 - **Credentials:** `%LOCALAPPDATA%\origin-mcp\bridge.json` stores the per-session Bridge token and lease metadata with an owner-only Windows ACL (`D:P(A;;FA;;;OW)`). Never paste or upload `bridge.json` in issues or logs.
 

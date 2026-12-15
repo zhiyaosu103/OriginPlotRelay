@@ -55,7 +55,7 @@ func TestDaemonDiagnostics(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	var h Health
-	if json.NewDecoder(resp.Body).Decode(&h) != nil || h.Service != "OriginPlotRelay" || h.Version != Version || h.Roots != 1 {
+	if json.NewDecoder(resp.Body).Decode(&h) != nil || h.Service != "OriginPlotRelay" || h.Version != Version {
 		t.Fatal(h)
 	}
 }

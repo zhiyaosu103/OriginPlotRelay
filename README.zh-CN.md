@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6.svg)](#兼容性与基线说明)
 [![Baseline: OriginPro 2027](https://img.shields.io/badge/Baseline-OriginPro%202027-C2410C.svg)](#兼容性与基线说明)
-[![Protocol: MCP](https://img.shields.io/badge/Protocol-MCP%20(stdio%20%2B%20HTTP)-0F766E.svg)](#系统架构)
+[![Protocol: MCP](https://img.shields.io/badge/Protocol-MCP%20(stdio)-0F766E.svg)](#系统架构)
 [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8.svg)](go.mod)
 
 [English](README.md) · [故障排查](docs/troubleshooting.zh-CN.md) · [安全说明](SECURITY.md)
@@ -13,7 +13,7 @@ OriginPlotRelay 通过 Model Context Protocol (MCP) 在 Windows 上连接客户�
 
 ## 系统架构
 
-OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origin-mcp daemon`）作为控制平面，与运行在 `Origin64.exe` 进程内的 Python / Origin C Bridge 解耦。MCP 客户端通过按场景隔离的轻量 stdio 代理接入，按需从内置 SQLite 目录检索契约，所有写操作在进入 Origin 前需经过四层默认拒绝（fail-closed）门禁。
+每个 stdio 会话独立提供一组工具并校验工作区权限。Origin 启动进程内 Bridge 和本地 daemon，由 daemon 协调多个会话对工程的写入。
 
 <p align="center">
   <picture>
@@ -33,7 +33,7 @@ OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origi
 
 从 [GitHub Releases](https://github.com/zhiyaosu103/OriginPlotRelay/releases/latest) 下载 Windows x64 压缩包，对照随附的 SHA-256 校验文件后解压。关闭 Origin 和 MCP 客户端。首次升级到 11 版时，先卸载旧 Start、Stop App 并清理各客户端的独立安装。所有客户端共用一份程序。
 
-导入、导出前请把用户环境变量 `ORIGIN_MCP_ALLOWED_ROOTS` 设为允许的本地工作目录，多目录用分号分隔。未设置时拒绝文件操作。更改后重启客户端、Origin 和常驻服务使其生效。
+首次文件操作时，客户端通过 MCP 表单请求确认本地工作目录。检查或修改路径后提交。授权限当前 stdio 会话及该目录的子目录。切换目录需要重新连接 MCP。不支持表单或未确认时会拒绝文件访问。
 
 在解压目录用 PowerShell 7 运行以下命令。省略 `-Apply` 可预览。脚本会校验文件并在原位置修复或更新。仅从源码安装时需要先用 Go 1.27 执行 `go build -trimpath -o origin-mcp.exe ./cmd/origin-mcp`。
 
@@ -41,7 +41,7 @@ OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origi
 .\tools\OriginStartup.ps1 -Apply
 ```
 
-脚本在用户的 `Origin.ini` 中注册启动事件，首次修改前自动备份。打开 Origin 后，Bridge 在界面线程运行，后台服务监听 `127.0.0.1:8765`。若先开客户端，代理会按需启动同一服务。此时工具可列出，操作工程需要打开 Origin。多个 Origin 实例中，先取得锁的实例提供服务。
+安装脚本会备份 Origin.ini 并注册启动事件。打开 Origin 后自动启动 Bridge 和监听 127.0.0.1:8765 的 daemon。先打开客户端也能列出工具。当前提供服务的 Origin 进程退出时，daemon 随之退出。若还有其他 Origin 实例，会自动接管。
 
 把脚本输出的 `Exe` 绝对路径填入每个 MCP 客户端。
 
@@ -56,7 +56,7 @@ OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origi
 }
 ```
 
-场景可选 `core`、`data`、`plot`、`analysis`。Origin 运行期间约每 10 秒检查一次服务。代理可重建已过期的会话。重连后请重新获取工程引用，写入结果不明时先检查工程。
+场景可选 `core`、`data`、`plot`、`analysis`。重连后请重新获取工程引用。若写入结果不明，先检查工程。
 
 ## 一次调用绘图并导出
 
@@ -76,7 +76,7 @@ OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origi
 
 已有图可直接调用 `export_figure`，例如 `{"graph_name":"Graph1","paths":["C:/plots/figure.svg"]}`。仅导出 OPJU 时可省略图名。OPJU 包含当前整个工程，包括其他工作表和图页，不会改变当前保存路径。宽度和 DPI 仅用于 PNG。每种格式最多一个路径，默认不覆盖。执行中断时先检查回执中已生成的文件。
 
-运行已安装的 `origin-mcp.exe doctor` 分别查看 daemon、Bridge 和文件授权目录数量。`doctor --ping-origin` 直接检查 Origin 运行环境。
+用 `origin-mcp.exe doctor` 检查 daemon 和 Bridge。通过 MCP 调用 `inspect_state` 的 `health` 查看本会话授权目录数量。
 
 ## 试画一张光谱
 
@@ -159,16 +159,16 @@ OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origi
 ## Agent 如何安全地操作 Origin
 
 - **渐进式披露**：客户端按场景加载工具，避免一次性塞入过多定义。出图时只需读取一次 `origin://contracts/plot/figure_spec` 并提交 `run_batch.figure`；遇到其他操作时再调用 `lookup_contract` 按需查询可执行路由、参数 Schema、样式或官方文档。
-- **四层放行门禁**：所有请求进入 Origin 前由 Go 控制平面依次把关：(1) 场景路由、严格 JSON Schema、规模上限与 LabTalk 注入字符拦截；(2) `ORIGIN_MCP_ALLOWED_ROOTS` 目录白名单规范化校验与显式覆写控制；(3) 受 Windows ACL 保护的 `bridge.json` 租约心跳、PID 与实时能力集校验；(4) 受支持的原生探索操作需先经 `native_preview` 生成摘要，再由本机人工在 90 秒内单次确认。自定义 Python 或 LabTalk 脚本永不自动执行，只落盘 `.review.json` 供人工审阅。
+- **四层放行门禁**：所有请求进入 Origin 前由 Go 控制平面依次把关：(1) 场景路由、严格 JSON Schema、规模上限与 LabTalk 注入字符拦截；(2) 工作区目录规范化校验与显式覆写控制；(3) 受 Windows ACL 保护的 `bridge.json` 租约心跳、PID 与实时能力集校验；(4) 受支持的原生探索操作需先经 `native_preview` 生成摘要，再由本机人工在 90 秒内单次确认。自定义 Python 或 LabTalk 脚本永不自动执行，只落盘 `.review.json` 供人工审阅。
 - **结果核对与回读**：写操作前后自动对比窗口快照（`pkg/diff`），导出 PNG 自动检查分辨率、DPI、边缘裁剪与 SHA-256（`pkg/qa`），并由 Origin C 原生回读曲线绑定的 `source_range`。若写入中途断开，请先调用 `inspect_state` 检查工程再决定是否重试。回读可确认数据列绑定正确，但选列与拟合模型的科学合理性仍需研究者自行判断。
 
 ## 与 Ge-Shun/origin-mcp 的关系
 
-本项目复用了 [Ge-Shun/origin-mcp](https://github.com/Ge-Shun/origin-mcp) 的工具定义、样式元数据、文档索引及 Bridge 图标与声明（详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。在此基础上，OriginPlotRelay 新增了前后端分离的 Go 控制平面与按场景 stdio 代理、内置 SQLite 目录的渐进式契约披露、四层执行门禁（参数、路径/覆写、会话租约、原生操作人工确认）、声明式批量成图编译以及 Origin C 曲线源列回读验证。
+本项目复用了 [Ge-Shun/origin-mcp](https://github.com/Ge-Shun/origin-mcp) 的工具定义、样式元数据、文档索引及 Bridge 图标与声明（详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。在此基础上，OriginPlotRelay 新增了前后端分离的 Go 控制平面与按场景 stdio 会话、内置 SQLite 目录的渐进式契约披露、四层执行门禁（参数、路径/覆写、会话租约、原生操作人工确认）、声明式批量成图编译以及 Origin C 曲线源列回读验证。
 
 ## 停用与故障排查
 
-关闭 Origin 后，daemon 继续运行。若要停用，关闭客户端和 Origin 后运行 `.\tools\OriginStartup.ps1 -Disable -Apply`，移除客户端配置，并结束该安装路径下的 daemon。卸载时再删除 `%LOCALAPPDATA%\OriginPlotRelay\runtime`。
+若要停用，关闭客户端和 Origin 后运行 `.\tools\OriginStartup.ps1 -Disable -Apply`，移除客户端配置。卸载时再删除 `%LOCALAPPDATA%\OriginPlotRelay\runtime`。
 
 常见错误码（`bridge_unavailable`、`path_denied`、`overwrite_required`、`bridge_update_required`、非 2027 版本排查或写入中断恢复）请查阅 [docs/troubleshooting.zh-CN.md](docs/troubleshooting.zh-CN.md)。
 

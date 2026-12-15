@@ -1,7 +1,7 @@
 name: Windows release
 on:
   push:
-    tags: ['v11.0.0']
+    tags: ['v11.1.0']
 permissions:
   contents: write
 jobs:
@@ -28,5 +28,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $zip = './release/OriginPlotRelay-v11.0.0-windows-amd64.zip'
-          gh release create "$env:GITHUB_REF_NAME" $zip "$zip.sha256" --verify-tag --title "OriginPlotRelay 11.0.0" --notes-file ./docs/release-11.md
+          $zip = './release/OriginPlotRelay-v11.1.0-windows-amd64.zip'
+          gh release create "$env:GITHUB_REF_NAME" $zip "$zip.sha256" --verify-tag --title "OriginPlotRelay 11.1.0" --notes-file ./docs/release-11.md

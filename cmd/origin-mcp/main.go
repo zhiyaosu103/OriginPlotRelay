@@ -23,7 +23,7 @@ func main() {
 
 func run(args []string, output, diagnostics io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: origin-mcp <status|doctor [--ping-origin]|stop|stdio|daemon|serve-catalog> [options]")
+		return errors.New("usage: origin-mcp <status|doctor [--ping-origin]|stop|stdio|serve-catalog> [options]")
 	}
 	command, args := args[0], args[1:]
 	if command == "stdio" {

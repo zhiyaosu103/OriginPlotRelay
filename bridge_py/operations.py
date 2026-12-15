@@ -93,7 +93,7 @@ class Operations:
         origin_version = self.origin.lt_float("@V")
         baseline_verified = 10.4 <= origin_version < 10.5 and sys.version_info[:2] == (3, 14)
         info = {
-            "origin_pid": os.getpid(), "bridge_version": "11.0.0",
+            "origin_pid": os.getpid(), "bridge_version": "11.1.0",
             "native_init": {"ms": getattr(self, "init_ms", None), "loaded": self.native_origin_loaded,
                             "error": str(self.native_origin_error) if self.native_origin_error else None},
             "origin_version": str(origin_version),

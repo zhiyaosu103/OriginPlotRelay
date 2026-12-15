@@ -21,11 +21,11 @@ Open Origin, dismiss blocking dialogs and check `%LOCALAPPDATA%\OriginPlotRelay\
 
 ### `bridge_update_required`
 
-Check `native_init` and capabilities in `doctor --ping-origin`. Close Origin, clients and the daemon, rebuild and run the installation script from the same checkout to update in place.
+Check `native_init` and capabilities in `doctor --ping-origin`. Close Origin and clients, rebuild and run the installation script from the same checkout to update in place.
 
 ### `path_denied`
 
-Set the user variable `ORIGIN_MCP_ALLOWED_ROOTS` to the permitted local working directories separated by semicolons. Close the clients, Origin and the persistent daemon, then restart to load the new value.
+On first file use, review or edit the directory in the MCP elicitation form. Access covers that directory and its descendants for this stdio session. Reconnect to change directories. Clients without form elicitation and sessions without approval cannot access files.
 
 ### `overwrite_required`
 
@@ -37,7 +37,7 @@ Set the user variable `ORIGIN_MCP_ALLOWED_ROOTS` to the permitted local working 
 - **Cause:** The TCP call to the Bridge timed out or disconnected after a mutating command was sent.
 - **Fix:** Do not blindly retry a write. Call `inspect_state` (scope `project` or `windows`) or check the OriginPro window directly first to see what was already created, then decide whether to continue or clean up.
 
-### `Cannot reach the local Origin MCP daemon` (in MCP client)
+### `origin_unavailable` (in MCP client)
 Check that every client uses the same installed program with `stdio --scene plot`. Verify the executable path of the listener on port 8765. Startup leaves occupied ports alone.
 
 ### `permission_denied` or `permission_expired` (native exploratory actions)

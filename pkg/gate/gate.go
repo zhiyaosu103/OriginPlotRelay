@@ -108,17 +108,6 @@ type Gate struct {
 
 func New(ctx context.Context, db *catalog.Catalog, bridge Bridge, rawRoots string) (*Gate, error) {
 	g := &Gate{contracts: make(map[string]*jsonschema.Resolved, len(routes)), bridge: bridge}
-	for _, dir := range filepath.SplitList(rawRoots) {
-		root, err := canonicalExisting(dir)
-		if err != nil {
-			return nil, fmt.Errorf("invalid allowed root %q: %w", dir, err)
-		}
-		stat, err := os.Stat(root)
-		if err != nil || !stat.IsDir() {
-			return nil, fmt.Errorf("allowed root is not a directory: %s", dir)
-		}
-		g.roots = append(g.roots, root)
-	}
 	for uri := range routes {
 		item, err := db.Read(ctx, uri)
 		if err != nil {
@@ -135,6 +124,22 @@ func New(ctx context.Context, db *catalog.Catalog, bridge Bridge, rawRoots strin
 			return nil, fmt.Errorf("resolve gate contract %s: %w", uri, err)
 		}
 		g.contracts[uri] = resolved
+	}
+	return g.WithRoots(filepath.SplitList(rawRoots))
+}
+
+func (base *Gate) WithRoots(dirs []string) (*Gate, error) {
+	g := &Gate{contracts: base.contracts, bridge: base.bridge}
+	for _, dir := range dirs {
+		root, err := canonicalExisting(dir)
+		if err != nil {
+			return nil, fmt.Errorf("invalid allowed root %q: %w", dir, err)
+		}
+		stat, err := os.Stat(root)
+		if err != nil || !stat.IsDir() || filepath.Dir(root) == root {
+			return nil, fmt.Errorf("allowed root is not a directory: %s", dir)
+		}
+		g.roots = append(g.roots, root)
 	}
 	return g, nil
 }
@@ -334,8 +339,8 @@ func reservedDevice(part string) bool {
 
 func (g *Gate) File(path string, output, overwrite bool) (string, error) {
 	denied := func() error {
-		return Reject("path_denied", "Path must resolve within ORIGIN_MCP_ALLOWED_ROOTS.", "", false,
-			"choose an absolute local path inside a configured root")
+		return Reject("path_denied", "Path must resolve within the workspace confirmed for this session.", "", false,
+			"use the confirmed directory or start a new MCP session to change it")
 	}
 	if len(g.roots) == 0 || localAbsolute(path) != nil {
 		return "", denied()

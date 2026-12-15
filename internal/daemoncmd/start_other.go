@@ -2,11 +2,6 @@
 
 package daemoncmd
 
-import (
-	"context"
-	"errors"
-)
+import "errors"
 
-func autoStarter(string) func(context.Context) error {
-	return func(context.Context) error { return errors.New("automatic daemon startup requires Windows") }
-}
+func watchOrigin(func()) error { return errors.New("the daemon requires Origin on Windows") }

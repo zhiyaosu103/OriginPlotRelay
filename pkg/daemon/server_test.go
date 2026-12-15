@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,7 +92,14 @@ func newFixture(t *testing.T, backend *fakeBridge) (*httptest.Server, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(d.Handler())
+	mux := http.NewServeMux()
+	coordinate(mux)
+	for _, scene := range scenes {
+		server := sync.OnceValue(func() *mcp.Server { return d.sceneServer(scene) })
+		mux.Handle("/mcp/"+scene, mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server() },
+			&mcp.StreamableHTTPOptions{JSONResponse: true, SessionTimeout: 10 * time.Minute, MaxRequestBodyBytes: 1 << 20}))
+	}
+	server := httptest.NewServer(loopback(mux))
 	t.Cleanup(server.Close)
 	return server, root
 }
@@ -336,16 +344,37 @@ func TestExportRequiresGuardedBridge(t *testing.T) {
 
 func TestStdioProxySDK(t *testing.T) {
 	httpServer, _ := newFixture(t, &fakeBridge{})
+	db, err := catalogdata.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	d, err := New(t.Context(), db, &fakeBridge{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	proxyInput, clientOutput := io.Pipe()
 	clientInput, proxyOutput := io.Pipe()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- Proxy(ctx, strings.TrimPrefix(httpServer.URL, "http://"), "plot", proxyInput, proxyOutput, nil)
+		done <- d.Stdio(ctx, strings.TrimPrefix(httpServer.URL, "http://"), "plot", proxyInput, proxyOutput)
 		_ = proxyOutput.Close()
 	}()
-	sdk := mcp.NewClient(&mcp.Implementation{Name: "proxy-test", Version: "1"}, nil)
+	root := filepath.Join(t.TempDir(), "session files")
+	var count atomic.Int32
+	sdk := mcp.NewClient(&mcp.Implementation{Name: "proxy-test", Version: "1"}, &mcp.ClientOptions{
+		ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			if req.Params.Mode != "form" {
+				return nil, errors.New("expected form")
+			}
+			if count.Add(1) == 1 {
+				return &mcp.ElicitResult{Action: "decline"}, nil
+			}
+			return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"directory": root}}, nil
+		},
+	})
 	s, err := sdk.Connect(ctx, &mcp.IOTransport{Reader: clientInput, Writer: clientOutput}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -354,6 +383,21 @@ func TestStdioProxySDK(t *testing.T) {
 	result, err := s.ListTools(ctx, nil)
 	if err != nil || len(result.Tools) != 7 {
 		t.Fatalf("proxy tools/list: %v, %v", result, err)
+	}
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "test.csv")
+	if err := os.WriteFile(file, []byte("x,y\n1,2\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	in := inspectInput{Scope: "file", Path: file}
+	invoke(t, s, "inspect_state", in, "path_denied")
+	invoke(t, s, "inspect_state", in, "")
+	invoke(t, s, "inspect_state", in, "")
+	invoke(t, s, "inspect_state", inspectInput{Scope: "file", Path: filepath.Join(t.TempDir(), "outside.csv")}, "path_denied")
+	if count.Load() != 2 {
+		t.Fatal(count.Load())
 	}
 	out := invoke(t, s, "inspect_state", inspectInput{Scope: "project"}, "")
 	if _, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: out["uri"].(string)}); err != nil {
