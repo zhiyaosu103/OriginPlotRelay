@@ -60,18 +60,18 @@ func planned(plan compiler.Plan) map[string]any {
 
 func (d *Daemon) registerBatch(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name: "run_batch", Description: "Compile and run a workflow or figure with a state diff, or execute explicit contract steps.",
+		Name: "run_batch", Description: "Choose quick for CSV XY and exports, figure, workflow, native or contract steps. dry_run validates without changes.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false},
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in batchInput) (*mcp.CallToolResult, any, error) {
 		result, err := d.runBatch(ctx, req.Session, in)
 		if err != nil {
 			return toolError(err)
 		}
-		if in.DryRun || in.Workflow == nil && in.Figure == nil {
+		if in.DryRun || in.Workflow == nil && in.Figure == nil && in.Quick == nil {
 			return nil, result, nil
 		}
 		fallback := map[string]any{"status": result["status"], "uri": result["uri"]}
-		for _, key := range []string{"refs", "summary", "failed_index", "step_error", "warning"} {
+		for _, key := range []string{"refs", "summary", "artifacts", "failed_index", "step_error", "failed_step", "warning"} {
 			if value, exists := result[key]; exists {
 				fallback[key] = value
 			}
@@ -116,6 +116,15 @@ func (d *Daemon) runWorkflow(ctx context.Context, owner *mcp.ServerSession, in b
 	capabilities := []string{compiler.Capability}
 	if len(summaries) != 0 {
 		capabilities = append(capabilities, gate.NativeCSVMethod)
+	}
+	if plan.PNG {
+		capabilities = append(capabilities, gate.GuardedExportMethod)
+	}
+	if plan.SVG {
+		capabilities = append(capabilities, "graph_export_svg")
+	}
+	if plan.ProjectCopy {
+		capabilities = append(capabilities, "project_copy_opju")
 	}
 	if plan.NativeGraph {
 		capabilities = append(capabilities, compiler.NativeGraphCapability)
@@ -215,11 +224,15 @@ func (d *Daemon) workflowReport(owner *mcp.ServerSession, lease bridge.LeaseInfo
 			ref, _ := d.refs.Issue(owner, state.Reference{Target: target, Generation: lease.Generation, Lease: lease.LeaseID})
 			entry.Ref = ref
 		}
-		if target.Kind == "artifact" && entry.Ref != "" {
-			if picture, err := d.inspectFile(target.Path); err != nil {
+		if target.Kind == "artifact" {
+			path, err := d.gate.File(expectedPath, false, false)
+			if err == nil && entry.Ref != "" {
+				if report, e := qa.ExportReport(path); e == nil {
+					entry.Artifact = &report
+				}
+			}
+			if entry.Artifact == nil && entry.Warning == "" {
 				entry.Warning = "artifact_readback_failed"
-			} else {
-				entry.Artifact = &picture.Report
 			}
 		}
 		outputs = append(outputs, entry)
@@ -231,17 +244,21 @@ func (d *Daemon) workflowReport(owner *mcp.ServerSession, lease bridge.LeaseInfo
 	reply := d.saveResult(owner, detail)
 	reply["status"], reply["completed_count"], reply["diff"] = result.Status, count, changes.Summary()
 	refs := make(map[string]string)
-	for _, item := range outputs[max(0, len(outputs)-3):] {
+	artifacts := map[string]any{}
+	brief := map[string]any{}
+	for i, item := range outputs {
+		if item.Artifact != nil {
+			artifacts[item.ID] = map[string]any{"path": result.Completed[i].Result.Ref.Path, "bytes": item.Artifact.SizeBytes, "sha256": item.Artifact.SHA256}
+		} else if item.Warning != "" {
+			reply["warning"] = item.Warning
+		}
+		if i < len(outputs)-3 && item.ID != "figure" && item.ID != "sheet" {
+			continue
+		}
 		if item.Ref != "" {
 			refs[item.ID] = item.Ref
 		}
-	}
-	if len(refs) != 0 {
-		reply["refs"] = refs
-	}
-	brief := map[string]any{}
-	for i := max(0, len(outputs)-3); i < len(outputs); i++ {
-		o := outputs[i]
+		o := item
 		t := result.Completed[i].Result.Ref
 		if t.Kind == "mat" || t.Kind == "wks" {
 			brief[o.ID] = map[string]any{"shape": []int{t.Rows, t.Cols}}
@@ -254,9 +271,15 @@ func (d *Daemon) workflowReport(owner *mcp.ServerSession, lease bridge.LeaseInfo
 				for _, l := range g.Layers {
 					n += len(l)
 				}
-				brief[o.ID] = map[string]int{"layers": len(g.Layers), "plots": n}
+				brief[o.ID] = map[string]any{"graph": t.Graph, "layers": len(g.Layers), "plots": n}
 			}
 		}
+	}
+	if len(artifacts) > 0 {
+		reply["artifacts"] = artifacts
+	}
+	if len(refs) > 0 {
+		reply["refs"] = refs
 	}
 	if len(brief) > 0 {
 		reply["summary"] = brief

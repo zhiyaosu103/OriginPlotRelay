@@ -29,8 +29,8 @@ body:
     attributes:
       label: What worked on this version?
       options:
-        - label: "`origin-mcp install-origin-app --origin-exe ...` registered both Bridge Apps"
-        - label: "Bridge started inside OriginPro (`Origin MCP v2 Bridge Start Relay`)"
+        - label: "`OriginStartup.ps1 -Apply` registered the startup event"
+        - label: "Bridge started automatically inside OriginPro"
         - label: "`origin-mcp doctor --ping-origin` succeeded"
         - label: "`native_init.loaded` was `true` (`native_origin.c` compiled)"
         - label: "Importing CSV and plotting `examples/raman.csv` succeeded"

@@ -25,6 +25,14 @@ import (
 	"origin-mcp/pkg/state"
 )
 
+const Version = "11.0.0"
+
+type Health struct {
+	Service string `json:"service"`
+	Version string `json:"version"`
+	Roots   int    `json:"allowed_root_count"`
+}
+
 var scenes = []string{"core", "data", "plot", "analysis"}
 
 type Daemon struct {
@@ -50,6 +58,10 @@ func ValidScene(scene string) bool { return slices.Contains(scenes, scene) }
 
 func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(Health{"OriginPlotRelay", Version, d.gate.RootCount()})
+	})
 	for _, scene := range scenes {
 		server := sync.OnceValue(func() *mcp.Server { return d.sceneServer(scene) })
 		mux.Handle("/mcp/"+scene, mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server() },
@@ -73,9 +85,9 @@ func (d *Daemon) Handler() http.Handler {
 }
 
 func (d *Daemon) sceneServer(scene string) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "origin-mcp-" + scene, Version: "10.1.0"}, &mcp.ServerOptions{
+	server := mcp.NewServer(&mcp.Implementation{Name: "origin-mcp-" + scene, Version: Version}, &mcp.ServerOptions{
 		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}, Resources: &mcp.ResourceCapabilities{}},
-		Instructions: "run_batch.figure: origin://contracts/plot/figure_spec. Workflow: origin://contracts/core/workflow_spec. Read once. Otherwise lookup_contract.",
+		Instructions: "CSV XY: run_batch.quick directly. Advanced figure or workflow: read origin://contracts/plot/figure_spec or origin://contracts/core/workflow_spec once.",
 	})
 	listed := []mcp.Resource{
 		{URI: "origin://docs/2027/native/baseline", Name: "OriginPro 2027 runtime baseline", MIMEType: "text/markdown"},
@@ -94,7 +106,7 @@ func (d *Daemon) sceneServer(scene string) *mcp.Server {
 	case "plot":
 		register(server, "compile_figure", "Compile a declarative figure to a dry-run workflow.", true, d.compileFigure)
 		d.actionTool(server, "plot_quick", "Plot a bounded worksheet XY range using a built-in template.")
-		d.actionTool(server, "export_figure", "Export an explicit graph to PNG with an explicit overwrite policy.")
+		register(server, "export_figure", "Export paths in one call. PNG/SVG need graph_name. OPJU saves a complete project copy.", false, d.exportFigure)
 	case "analysis":
 		d.actionTool(server, "run_analysis", "Run bounded analysis. nonlinear_fit accepts ShirleyVoigt options with eta [0,1] and 1-6 groups [center,FWHM,satellite shift,relative height], zero height for singlets. X must increase.")
 		d.actionTool(server, "run_script", "Run a safe noninteractive LabTalk scalar query.")
@@ -191,15 +203,6 @@ func (d *Daemon) actionTool(server *mcp.Server, name, description string) {
 				}
 				reply["refs"] = refs
 			}
-			if prepared.Method == gate.GuardedExportMethod {
-				path := prepared.Kwargs["path"].(string)
-				if picture, err := d.inspectFile(path); err == nil {
-					ref, _ := d.refs.Issue(session, state.Reference{Target: state.Target{Kind: "artifact", Path: path}})
-					reply["artifact"], reply["ref"] = picture.Report, ref
-				} else {
-					reply["warning"] = "artifact_readback_failed"
-				}
-			}
 			return reply, nil
 		})
 }
@@ -282,14 +285,21 @@ func (d *Daemon) inspectState(ctx context.Context, session *mcp.ServerSession, i
 		return nil, gate.BridgeError(err, true)
 	}
 	var preview struct {
-		Project   string            `json:"project_id"`
-		Windows   []json.RawMessage `json:"windows"`
-		Truncated bool              `json:"truncated"`
+		Project string `json:"project_id"`
+		Windows []struct {
+			Key string `json:"key"`
+		} `json:"windows"`
+		Truncated bool `json:"truncated"`
 	}
 	if err := json.Unmarshal(raw, &preview); err != nil || preview.Project == "" {
 		return nil, errors.New("invalid snapshot returned by Bridge")
 	}
 	reply := d.saveResult(session, raw)
+	keys := make([]string, 0, min(len(preview.Windows), 16))
+	for _, w := range preview.Windows[:cap(keys)] {
+		keys = append(keys, w.Key)
+	}
+	reply["window_keys"] = keys
 	reply["project_id"], reply["window_count"], reply["truncated"] = preview.Project, len(preview.Windows), preview.Truncated
 	return reply, nil
 }
@@ -326,6 +336,7 @@ type batchStep struct {
 }
 
 type batchInput struct {
+	Quick    *quickInput    `json:"quick,omitempty" jsonschema:"CSV XY plot plus optional exports. No contract lookup required."`
 	Native   *nativeInput   `json:"native,omitempty" jsonschema:"Use origin://contracts/core/native_review for reviewed native operations. Use dry_run first."`
 	Steps    []batchStep    `json:"steps,omitempty"`
 	Workflow map[string]any `json:"workflow,omitempty" jsonschema:"See origin://contracts/core/workflow_spec."`
@@ -336,6 +347,16 @@ type batchInput struct {
 var stepID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
 
 func (d *Daemon) runBatch(ctx context.Context, owner *mcp.ServerSession, in batchInput) (map[string]any, error) {
+	if in.Quick != nil {
+		if in.Native != nil || in.Figure != nil || in.Workflow != nil || len(in.Steps) != 0 {
+			return nil, gate.Reject("contract_invalid", "Use quick alone.", "", false, "omit workflow, figure, native and steps")
+		}
+		workflow, err := in.Quick.expand()
+		if err != nil {
+			return nil, err
+		}
+		in.Workflow = workflow
+	}
 	if in.Native != nil {
 		if len(in.Steps) != 0 || in.Workflow != nil || in.Figure != nil {
 			return nil, gate.Reject("contract_invalid", "Native requires its own request.", "", false)

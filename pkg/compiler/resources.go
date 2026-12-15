@@ -27,7 +27,7 @@ func Resources() []Resource {
 		"vertical_lines": array(coord, 0, 8), "colormap": choice("viridis", "magma", "inferno", "gray", "blue_white", "diverging"), "levels": array(coord, 2, 32), "source": text(), "series": array(series, 1, 16), "labels": array(label, 0, 16), "legend": map[string]any{"type": "boolean"}, "axes": object(nil, map[string]any{"x": axis, "y": axis, "y2": axis})})
 	exportFields := map[string]any{"path": text(), "width": integer(1, 2400), "dpi": integer(72, 1200),
 		"overwrite": map[string]any{"type": "boolean"}}
-	export := object([]string{"path", "width", "overwrite"}, exportFields)
+	export := object([]string{"path", "overwrite"}, exportFields)
 	figureFields := func() map[string]any {
 		return map[string]any{
 			"layout":  object([]string{"rows", "cols"}, map[string]any{"rows": integer(1, 2), "cols": integer(1, 2), "shared_x": map[string]any{"type": "boolean"}}),
@@ -37,7 +37,7 @@ func Resources() []Resource {
 	figure := figureFields()
 	figure["export"] = export
 	figureSchema := object([]string{"panels"}, figure)
-	exportStep := map[string]any{"source": text(), "path": text(), "width": integer(1, 2400), "dpi": integer(72, 1200),
+	exportStep := map[string]any{"graph_name": text(), "source": text(), "path": text(), "width": integer(1, 2400), "dpi": integer(72, 1200),
 		"overwrite": map[string]any{"type": "boolean"}}
 	number := map[string]any{"type": "number", "minimum": -1e100, "maximum": 1e100}
 	matrix := object(nil, map[string]any{"source": text(), "sha256": map[string]any{"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}, "rows": integer(1, 256), "cols": integer(1, 256),
@@ -63,7 +63,7 @@ func Resources() []Resource {
 			"source": text(), "symbol_size_pt": map[string]any{"type": "number", "minimum": 0.1, "maximum": 100},
 			"line_width_pt": map[string]any{"type": "number", "minimum": 0.1, "maximum": 20},
 		})),
-		stepSchema("export", object([]string{"source", "path", "width", "overwrite"}, exportStep)),
+		stepSchema("export", object([]string{"path", "overwrite"}, exportStep)),
 	}
 	workflowSchema := object([]string{"steps"}, map[string]any{"steps": array(map[string]any{"oneOf": steps}, 1, maxSteps)})
 	for _, schema := range []map[string]any{figureSchema, workflowSchema} {
@@ -85,7 +85,7 @@ func Resources() []Resource {
 		{WorkflowURI, "Origin WorkflowSpec", map[string]any{
 			"input_schema": workflowSchema,
 			"example":      map[string]any{"steps": []any{map[string]any{"id": "matrix", "op": "matrix", "args": map[string]any{"rows": 2, "cols": 2}}}},
-			"usage":        "Pass to run_batch as workflow. Sources use an earlier $step_id.ref or a session reference. Indexes are zero-based. Matrix source + sha256 accepts headerless numeric CSV (empty cells require allow_missing); use inspect_state file for digest. Matrix data supports up to 40000 cells within the 1 MiB message limit. Set allow_missing for null and xymap=[xmin,xmax,ymin,ymax]. style_graph accepts page line_width_pt and/or symbol_size_pt, or layer and plot indexes with color and/or opacity. Use plot_metrics.layers for native plot indexes.",
+			"usage":        "Pass to run_batch as workflow. Export PNG (width required, optional dpi) or SVG with source or graph_name. OPJU copies the entire project without switching it. Always set overwrite. Sources use an earlier $step_id.ref or a session reference. Indexes are zero-based. Matrix source + sha256 accepts headerless numeric CSV (empty cells require allow_missing); use inspect_state file for digest. Matrix data supports up to 40000 cells within the 1 MiB message limit. Set allow_missing for null and xymap=[xmin,xmax,ymin,ymax]. style_graph accepts page line_width_pt and/or symbol_size_pt, or layer and plot indexes with color and/or opacity. Use plot_metrics.layers for native plot indexes.",
 		}},
 		{FigureURI, "Origin FigureSpec", map[string]any{
 			"input_schema": figureSchema,
@@ -93,7 +93,7 @@ func Resources() []Resource {
 				"source": "ref:wks:0123456789abcdef0123456789abcdef", "series": []any{map[string]any{"kind": "line",
 					"x": map[string]any{"index": 0}, "y": map[string]any{"index": 1}}},
 			}}},
-			"usage": "Use compile_figure spec or run_batch figure. Optional tracks bind worksheet refs and zero-based columns, #RRGGBB. Top/right XY line or area shares explicit heatmap/hexbin axes. Omit position for ternary ABC overlays or surface XYZ lines with floor projection. Substitute a live worksheet ref in this session. XY series require x,y. errorbar adds y_error, band adds z (upper Y). Set axis=y2 alongside left series for one dual-Y panel. Use descending limits to reverse. Labels use data coordinates. Matrix heatmaps and contours may share a grid with XY panels. Standalone hexbin/polar use XY, contour/ternary/ternary_contour/scatter_3d/surface_3d use XYZ, matrix_* use a mat ref without columns. ternary_contour needs x,y,z fractions summing to one and response. Color maps accept levels in increasing order. For gridded surfaces prefer matrix_surface. For XY plots set legend=true and name only the series to include. Set legend_position=nw/ne/sw/se. equal_aspect requires explicit linear X/Y bounds. Append inset panels after grid panels with zero-based parent and fractional box=[left,top,width,height]. Use layout.shared_x on a 2x1 stack with identical X bounds.",
+			"usage": "Use compile_figure spec or run_batch figure. Export PNG (width required, optional dpi), SVG or whole-project OPJU. Always set overwrite. Optional tracks bind worksheet refs and zero-based columns, #RRGGBB. Top/right XY line or area shares explicit heatmap/hexbin axes. Omit position for ternary ABC overlays or surface XYZ lines with floor projection. Substitute a live worksheet ref in this session. XY series require x,y. errorbar adds y_error, band adds z (upper Y). Set axis=y2 alongside left series for one dual-Y panel. Use descending limits to reverse. Labels use data coordinates. Matrix heatmaps and contours may share a grid with XY panels. Standalone hexbin/polar use XY, contour/ternary/ternary_contour/scatter_3d/surface_3d use XYZ, matrix_* use a mat ref without columns. ternary_contour needs x,y,z fractions summing to one and response. Color maps accept levels in increasing order. For gridded surfaces prefer matrix_surface. For XY plots set legend=true and name only the series to include. Set legend_position=nw/ne/sw/se. equal_aspect requires explicit linear X/Y bounds. Append inset panels after grid panels with zero-based parent and fractional box=[left,top,width,height]. Use layout.shared_x on a 2x1 stack with identical X bounds.",
 		}},
 	}
 }

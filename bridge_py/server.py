@@ -11,6 +11,7 @@ import socket
 import time
 import uuid
 from collections import OrderedDict, deque
+from contextlib import contextmanager
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -194,7 +195,8 @@ class Bridge:
         self.pending = deque()
         self.stopping = False
 
-    def serve(self):
+    @contextmanager
+    def listening(self):
         import msvcrt
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -206,20 +208,21 @@ class Bridge:
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 listener.bind(("127.0.0.1", 0))
                 listener.listen(16)
-                listener.settimeout(0.05)
+                listener.setblocking(False)
                 try:
                     self.publish()
-                    while not self.stopping:
-                        self.renew()
-                        self.accept_one()
-                        pump_windows_messages()
-                        if self.pending and not self.stopping:
-                            task_id = self.pending[0]
-                            if time.monotonic() >= self.tasks[task_id].ready_at:
-                                self.pending.popleft()
-                                self.run_task(task_id)
+                    yield
                 finally:
                     self.clear_lease()
+
+    def poll(self):
+        self.renew()
+        self.accept_one()
+        if self.pending and not self.stopping:
+            task_id = self.pending[0]
+            if time.monotonic() >= self.tasks[task_id].ready_at:
+                self.pending.popleft()
+                self.run_task(task_id)
 
     def publish(self):
         now = datetime.now(timezone.utc)
@@ -243,14 +246,18 @@ class Bridge:
             temporary.unlink(missing_ok=True)
         tick = time.monotonic()
         self.renew_at = tick + RENEW_SECONDS
+        self.published_at = now.timestamp()
         self.expires_at = tick + LEASE_SECONDS
 
     def renew(self):
-        if time.monotonic() >= self.renew_at:
+        # Monotonic time may pause during sleep. Renew promptly on a clock jump.
+        elapsed = time.time() - self.published_at
+        if time.monotonic() >= self.renew_at or elapsed > 20 or elapsed < -3:
             try:
                 self.publish()
             except PermissionError:
                 # Windows may deny replacement while a reader holds the old file.
+                self.published_at = time.time()
                 self.renew_at = time.monotonic() + 0.2
 
     def clear_lease(self):
@@ -399,11 +406,7 @@ class Bridge:
         total_bytes = 0
         for index, step in enumerate(steps):
             if task is not None:
-                self.listener.setblocking(False)
-                try:
-                    self.accept_one(control_only=True)
-                finally:
-                    self.listener.settimeout(0.05)
+                self.accept_one(control_only=True)
                 if task.cancel_requested or self.stopping:
                     return {"status": "cancelled", "completed_steps": completed}
             self.renew()

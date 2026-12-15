@@ -1286,10 +1286,11 @@ def invoke(ops, params):
         metrics.update(page_state(graph, dual))
         return {"ref": graph_ref(ops, graph), "plot_metrics": metrics}
     elif op == "export":
-        graph = ready_source(ops, params["source"], "graph")
-        result = ops.export_png(
-            graph["graph"], params["path"], params["overwrite"], params["width"], params.get("dpi", 0)
-        )
+        name = params.get("graph_name")
+        if "source" in params:
+            name = ready_source(ops, params["source"], "graph")["graph"]
+        result = ops.export_file(name, params["path"], params["overwrite"],
+                                 params.get("width", 0), params.get("dpi", 0))
         ref = {"kind": "artifact", "path": result["path"]}
     elif op == "slice":
         return slice_sheet(ops, params)

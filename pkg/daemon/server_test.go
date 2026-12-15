@@ -196,7 +196,6 @@ func TestPreflightRejectsBeforeBridge(t *testing.T) {
 	const importCSV = "origin://contracts/data/import_csv"
 	const runAnalysis = "origin://contracts/analysis/run_analysis"
 	const createMatrix = "origin://contracts/data/create_matrix"
-	const export = "origin://contracts/plot/export_graph"
 	rejected := invoke(t, data, "import_ref", gate.Action{Contract: importCSV, Arguments: map[string]any{}}, "contract_invalid")
 	if got := rejected["error"].(map[string]any)["contract"]; got != importCSV {
 		t.Fatalf("wrong contract in response: %v", got)
@@ -218,8 +217,8 @@ func TestPreflightRejectsBeforeBridge(t *testing.T) {
 	invoke(t, data, "import_ref", gate.Action{Contract: importCSV, Arguments: map[string]any{"path": `\\remote\share\input.csv`}}, "path_denied")
 	invoke(t, data, "matrix_io", gate.Action{Contract: createMatrix, Arguments: map[string]any{"rows": 4096, "cols": 256}}, "size_limit")
 	out := filepath.Join(root, "figure.png")
-	invoke(t, plot, "export_figure", gate.Action{Contract: export, Arguments: map[string]any{"path": out, "graph_name": "Graph1", "width": 900}}, "script_risk")
-	invoke(t, plot, "export_figure", gate.Action{Contract: export, Arguments: map[string]any{"path": out, "graph_name": "Graph1", "width": 10000, "overwrite": false}}, "size_limit")
+	invoke(t, plot, "export_figure", exportInput{outputOptions: outputOptions{Paths: []string{out}}}, "contract_invalid")
+	invoke(t, plot, "export_figure", exportInput{Graph: "Graph1", outputOptions: outputOptions{Paths: []string{out}, Width: 10000}}, "contract_invalid")
 	invoke(t, data, "run_batch", batchInput{Steps: []batchStep{
 		{ID: "first", Action: gate.Action{Contract: createMatrix, Arguments: map[string]any{"rows": 2, "cols": 2}}},
 		{ID: "second", Action: gate.Action{Contract: importCSV, Arguments: map[string]any{"path": outside}}},
@@ -327,9 +326,7 @@ func TestExportRequiresGuardedBridge(t *testing.T) {
 	backend := &fakeBridge{}
 	server, root := newFixture(t, backend)
 	plot := session(t, server, "plot")
-	invoke(t, plot, "export_figure", gate.Action{Contract: "origin://contracts/plot/export_graph", Arguments: map[string]any{
-		"path": filepath.Join(root, "plot.png"), "graph_name": "Graph1", "width": 600, "overwrite": false,
-	}}, "bridge_update_required")
+	invoke(t, plot, "export_figure", exportInput{Graph: "Graph1", outputOptions: outputOptions{Paths: []string{filepath.Join(root, "plot.png")}}}, "bridge_update_required")
 	backend.mu.Lock()
 	defer backend.mu.Unlock()
 	if !slices.Equal(backend.calls, []string{"ping"}) {
@@ -345,7 +342,7 @@ func TestStdioProxySDK(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		done <- Proxy(ctx, strings.TrimPrefix(httpServer.URL, "http://"), "plot", proxyInput, proxyOutput)
+		done <- Proxy(ctx, strings.TrimPrefix(httpServer.URL, "http://"), "plot", proxyInput, proxyOutput, nil)
 		_ = proxyOutput.Close()
 	}()
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "proxy-test", Version: "1"}, nil)

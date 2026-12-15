@@ -1,0 +1,32 @@
+name: Windows release
+on:
+  push:
+    tags: ['v11.0.0']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: go test -count=1 ./...
+      - run: go vet ./...
+      - run: python -m compileall -q bridge_py
+      - name: Package and verify installer
+        shell: pwsh
+        run: |
+          $package = & ./tools/Package.ps1
+          & ./tools/Test-Install.ps1 -Package $package.Path
+      - name: Create release from the tested tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $zip = './release/OriginPlotRelay-v11.0.0-windows-amd64.zip'
+          gh release create "$env:GITHUB_REF_NAME" $zip "$zip.sha256" --verify-tag --title "OriginPlotRelay 11.0.0" --notes-file ./docs/release-11.md

@@ -9,7 +9,7 @@
 
 [简体中文](README.zh-CN.md) · [Troubleshooting](docs/troubleshooting.md) · [Security](SECURITY.md)
 
-OriginPlotRelay connects a Model Context Protocol (MCP) client to OriginPro on Windows. Your agent imports local CSV or Excel files, builds editable OriginPro graphs, runs bounded analyses, and exports verified PNG figures. A standalone Go control plane checks arguments, file boundaries, overwrite flags, and the live Origin session before sending any command to Origin's in-process Bridge.
+OriginPlotRelay connects a Model Context Protocol (MCP) client to OriginPro on Windows. Your agent imports local CSV or Excel files, builds editable OriginPro graphs, runs bounded analyses, and exports PNG and SVG figures and editable OPJU project copies. A standalone Go control plane checks arguments, file boundaries, overwrite flags, and the live Origin session before sending any command to Origin's in-process Bridge.
 
 ## Architecture
 
@@ -29,45 +29,54 @@ OriginPlotRelay separates the MCP control plane (`origin-mcp daemon`) from the i
 - **Other OriginPro versions:** Installation and Bridge startup do not lock you to OriginPro 2027. The installer targets Origin `9.8+` (OriginPro 2021 and newer) and the Bridge requires embedded Python `3.10+` running in-process inside `Origin64.exe`. Because the maintainer only has OriginPro 2027 installed locally, **other OriginPro versions are untested and come with no compatibility guarantee**.
 - **Runtime check:** Running `origin-mcp doctor --ping-origin` reports `baseline_verified: true` on the tested OriginPro 2027 baseline and returns a non-blocking `compatibility_note` on other versions. The Data Connector clone capability (`native_clone_csv`) is enabled on Origin `10.4+`. If you test another OriginPro release, please share the result via the [compatibility report form](.github/ISSUE_TEMPLATE/origin_compatibility.yml).
 
-## Run from source
+## Installation and updates
 
-Install Go 1.27 on Windows. Close OriginPro, set `$origin` to your local `Origin64.exe` path, build the binary, and register the Bridge Apps once.
+Download the Windows x64 ZIP from [GitHub Releases](https://github.com/zhiyaosu103/OriginPlotRelay/releases/latest), check the supplied SHA-256 digest and extract it. Close Origin and MCP clients. When migrating to v11, remove previous Start and Stop Apps and client-specific installations. All clients share one runtime.
 
-```powershell
-go build -o origin-mcp.exe ./cmd/origin-mcp
-$origin = 'C:\Program Files\OriginLab\Origin2027\Origin64.exe'
-.\origin-mcp.exe install-origin-app --origin-exe $origin --app-suffix Relay
-```
+Set the user variable `ORIGIN_MCP_ALLOWED_ROOTS` to your working directories, separated by semicolons. File access is denied by default. Restart clients, Origin and the daemon after changing this setting.
 
-Open OriginPro and click **Origin MCP v2 Bridge Start Relay** in the Apps gallery. Then verify the Bridge and start the local daemon in PowerShell (keep this terminal open):
+Run the following command in PowerShell 7. Omit `-Apply` to preview. The installer verifies files and updates the runtime in place. For source builds, first use Go 1.27 to run `go build -trimpath -o origin-mcp.exe ./cmd/origin-mcp`.
 
 ```powershell
-.\origin-mcp.exe doctor --ping-origin
-$env:ORIGIN_MCP_ALLOWED_ROOTS = (Resolve-Path .\examples).Path
-.\origin-mcp.exe daemon
+.\tools\OriginStartup.ps1 -Apply
 ```
 
-Add the stdio scene proxy to your MCP client configuration (replace the executable path with your own):
+The script registers a startup event in the user’s `Origin.ini` and backs up the file before changing it. Opening Origin starts the Bridge on the UI thread and a background daemon on `127.0.0.1:8765`. A client opened first can start the same daemon and list tools. Open Origin to work with a project. When several instances run, the first one to acquire the lock serves requests.
+
+Use the absolute `Exe` path printed by the script for every MCP client.
 
 ```json
 {
   "mcpServers": {
     "OriginPlotRelay": {
-      "command": "C:/tools/OriginPlotRelay/origin-mcp.exe",
-      "args": ["daemon", "--scene", "plot"]
+      "command": "C:/Users/USERNAME/AppData/Local/OriginPlotRelay/runtime/origin-mcp.exe",
+      "args": ["stdio", "--scene", "plot"]
     }
   }
 }
 ```
 
-<details>
-<summary>Client configuration notes (stdio MCP hosts, multiple scenes, and custom daemon address)</summary>
+Available scenes are `core`, `data`, `plot`, and `analysis`. Origin checks the daemon about every 10 seconds. The proxy can renew expired sessions. Refresh project references after reconnecting and inspect the project before retrying any write whose outcome is unknown.
 
-- **Any stdio MCP client:** Register the JSON block above under your client's `mcpServers` stdio configuration. Keep `origin-mcp.exe daemon` running in the background terminal where `ORIGIN_MCP_ALLOWED_ROOTS` is set.
-- **Multiple scenes:** Add separate entries with `--scene data` or `--scene analysis` if you want dedicated toolsets, or use `--scene plot` (which already supports importing CSVs inside a `run_batch` workflow).
-- **Custom loopback port:** If you start the daemon with `.\origin-mcp.exe daemon --listen 127.0.0.1:9000`, pass `["daemon", "--scene", "plot", "--daemon", "127.0.0.1:9000"]` in the client config.
+## Plot and export in one call
 
-</details>
+Pass this to `run_batch` for an XY plot of the first two CSV columns. No contract lookup is needed. Optional fields include zero-based `x` and `y`, plus `x_title` and `y_title`. Add `"dry_run": true` alongside `quick` to validate first.
+
+```json
+{
+  "quick": {
+    "csv": "C:/plots/raman.csv",
+    "kind": "line",
+    "paths": ["C:/plots/raman.png", "C:/plots/raman.svg", "C:/plots/raman.opju"],
+    "width": 1600,
+    "dpi": 300
+  }
+}
+```
+
+For an existing graph call `export_figure` with `{"graph_name":"Graph1","paths":["C:/plots/figure.svg"]}`. Omit the name for OPJU alone. OPJU copies the entire open project including unrelated sheets and graphs, preserving the original save path. Width and DPI apply only to PNG. Specify at most one path per format. Overwriting is off by default. After an interruption, inspect the receipt for completed outputs.
+
+Run the installed `origin-mcp.exe doctor` to check the daemon, Bridge and number of allowed directories. Use `doctor --ping-origin` for a direct Origin runtime check.
 
 ## Try a spectrum
 
@@ -157,13 +166,9 @@ Every scene exposes 4 shared tools (`lookup_contract`, `inspect_state`, `run_bat
 
 OriginPlotRelay reuses tool definitions, style metadata, documentation references, and Bridge icons/notices from [Ge-Shun/origin-mcp](https://github.com/Ge-Shun/origin-mcp) (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). On top of those assets, OriginPlotRelay introduces a separated Go control-plane daemon with scene-based stdio proxying, progressive contract disclosure from a bundled SQLite catalog, a four-layer execution gate (schema, path allowlist, lease/capability, and local native-operation approval), declarative batch figure compilation, and native Origin C source-column readback.
 
-## Stop, uninstall, and troubleshooting
+## Disable and troubleshoot
 
-Stop the daemon with `Ctrl+C` and click **Origin MCP v2 Bridge Stop Relay** in OriginPro. To uninstall the Apps, close OriginPro and run:
-
-```powershell
-.\origin-mcp.exe uninstall-origin-app --origin-exe $origin --app-suffix Relay
-```
+The daemon stays up when Origin exits. To disable startup, close clients and Origin, run `.\tools\OriginStartup.ps1 -Disable -Apply`, remove the client entries and stop the daemon from this installation. To uninstall, then delete `%LOCALAPPDATA%\OriginPlotRelay\runtime`.
 
 For common errors (`bridge_unavailable`, `path_denied`, `overwrite_required`, `bridge_update_required`, non-2027 OriginPro behavior, or interrupted writes), see [docs/troubleshooting.md](docs/troubleshooting.md).
 

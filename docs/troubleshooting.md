@@ -7,7 +7,7 @@
 Before debugging an MCP client, verify the Origin Bridge directly from PowerShell:
 
 ```powershell
-.\origin-mcp.exe status
+.\origin-mcp.exe doctor
 .\origin-mcp.exe doctor --ping-origin
 ```
 
@@ -17,30 +17,15 @@ A healthy OriginPro 2027 baseline reports `origin_pid`, `origin_version`, `pytho
 
 ### `bridge_unavailable` or `lease_expired`
 
-- **Cause:** The in-process Bridge is not running, OriginPro is blocked by an open modal dialog, or the lease heartbeat in `%LOCALAPPDATA%\origin-mcp\bridge.json` is stale.
-- **Fix:**
-  1. Bring OriginPro to the foreground and dismiss any modal dialogs.
-  2. Click **Origin MCP v2 Bridge Start Relay** in the Apps gallery.
-  3. Re-run `.\origin-mcp.exe doctor --ping-origin`.
+Open Origin, dismiss blocking dialogs and check `%LOCALAPPDATA%\OriginPlotRelay\runtime\startup.log`. Verify that `[Config]` in the user’s `Origin.ini` contains a single `OgsN=OriginPlotRelay` entry with a numeric N. See [OriginLab startup events](https://docs.originlab.com/labtalk/guide/on-starting-origin/). Scripted launches with `-rs` skip the desktop hook.
 
 ### `bridge_update_required`
 
-- **Cause:** The running Origin Bridge does not advertise a capability required by the requested action (for example, an older App build is installed, `native_origin.c` failed to load, or an Origin version below `10.4` does not enable `native_clone_csv`).
-- **Fix:**
-  1. Inspect `native_init` and `capabilities` in `.\origin-mcp.exe doctor --ping-origin`.
-  2. If you rebuilt `origin-mcp.exe` from newer source, stop the Bridge, close OriginPro, uninstall and reinstall the Apps:
-     ```powershell
-     .\origin-mcp.exe uninstall-origin-app --origin-exe $origin --app-suffix Relay
-     .\origin-mcp.exe install-origin-app --origin-exe $origin --app-suffix Relay
-     ```
+Check `native_init` and capabilities in `doctor --ping-origin`. Close Origin, clients and the daemon, rebuild and run the installation script from the same checkout to update in place.
 
 ### `path_denied`
 
-- **Cause:** The file path is not an absolute local path, uses a UNC share or symlink escaping the allowed root, contains disallowed characters, or sits outside `ORIGIN_MCP_ALLOWED_ROOTS`.
-- **Fix:**
-  1. Set `ORIGIN_MCP_ALLOWED_ROOTS` in the same terminal session that runs `.\origin-mcp.exe daemon` (semicolon-separated on Windows for multiple directories).
-  2. Restart `.\origin-mcp.exe daemon` after changing `ORIGIN_MCP_ALLOWED_ROOTS`.
-  3. Pass local absolute paths inside those directories.
+Set the user variable `ORIGIN_MCP_ALLOWED_ROOTS` to the permitted local working directories separated by semicolons. Close the clients, Origin and the persistent daemon, then restart to load the new value.
 
 ### `overwrite_required`
 
@@ -53,9 +38,7 @@ A healthy OriginPro 2027 baseline reports `origin_pid`, `origin_version`, `pytho
 - **Fix:** Do not blindly retry a write. Call `inspect_state` (scope `project` or `windows`) or check the OriginPro window directly first to see what was already created, then decide whether to continue or clean up.
 
 ### `Cannot reach the local Origin MCP daemon` (in MCP client)
-
-- **Cause:** The stdio proxy (`origin-mcp daemon --scene <name>`) cannot connect to `127.0.0.1:8765` (or your custom `--daemon` address).
-- **Fix:** Make sure `.\origin-mcp.exe daemon` is running in a PowerShell window and listening on the same loopback address and port configured in your MCP client.
+Check that every client uses the same installed program with `stdio --scene plot`. Verify the executable path of the listener on port 8765. Startup leaves occupied ports alone.
 
 ### `permission_denied` or `permission_expired` (native exploratory actions)
 
@@ -69,15 +52,5 @@ OriginPro 2027 (`10.4.x`, embedded Python 3.14) is the only version tested on re
 If you run another OriginPro release:
 
 1. Check `.\origin-mcp.exe doctor --ping-origin` to inspect `origin_version`, `python_version`, `originpro_version`, `native_init`, and `compatibility_note`.
-2. If `native_init.loaded` is `false`, Origin C compilation of `native_origin.c` failed on that Origin release; basic operations may still work, while native styling and source-column readback capabilities will be unavailable.
+2. If `native_init.loaded` is `false`, Origin C compilation of `relay_11.c` failed on that Origin release; basic operations may still work, while native styling and source-column readback capabilities will be unavailable.
 3. Share your environment output (with local paths redacted) in a [Compatibility Report](../.github/ISSUE_TEMPLATE/origin_compatibility.yml).
-
-## Clean reinstall
-
-1. Stop `origin-mcp.exe daemon` with `Ctrl+C`.
-2. Click **Origin MCP v2 Bridge Stop Relay** inside OriginPro, then close OriginPro completely.
-3. Run:
-   ```powershell
-   .\origin-mcp.exe uninstall-origin-app --origin-exe $origin --app-suffix Relay
-   .\origin-mcp.exe install-origin-app --origin-exe $origin --app-suffix Relay
-   ```

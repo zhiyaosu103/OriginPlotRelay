@@ -340,3 +340,24 @@ int origin_mcp_format_track(int index, int mode, int color)
     dp.ApplyFormat(tr,true,true);
     return 1;
 }
+
+// Export a copy without rebinding File > Save to the export destination.
+int origin_mcp_project_copy()
+{
+    char path[MAXLINE];
+    if (!LT_get_str("mcpProjectCopyPath$", path, MAXLINE))
+        return 0;
+    return Project.Save(path, false) ? 1 : 0;
+}
+
+int origin_mcp_modified()
+{
+    return Project.IsModified() ? 1 : 0;
+}
+
+string origin_mcp_project_path()
+{
+    return Project.GetPath() + Project.GetName(true);
+}
+
+int origin_mcp_api_version() { return 11; }

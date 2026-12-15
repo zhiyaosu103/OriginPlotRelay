@@ -9,7 +9,7 @@
 
 [English](README.md) · [故障排查](docs/troubleshooting.zh-CN.md) · [安全说明](SECURITY.md)
 
-OriginPlotRelay 通过 Model Context Protocol (MCP) 在 Windows 上连接客户端与 OriginPro，用于导入本地 CSV/Excel 数据、绘制可继续编辑的原生科研图、执行有界分析并导出经核验的 PNG 图像。独立的 Go 控制平面会在向 Origin 进程内 Bridge 下发任何指令前，逐层核验参数、文件目录边界、覆写策略与实时会话状态。
+OriginPlotRelay 通过 Model Context Protocol (MCP) 在 Windows 上连接客户端与 OriginPro，用于导入本地 CSV/Excel 数据、绘制可继续编辑的原生科研图、执行有界分析并导出 PNG、SVG 和 OPJU 工程副本。独立的 Go 控制平面会在向 Origin 进程内 Bridge 下发任何指令前，逐层核验参数、文件目录边界、覆写策略与实时会话状态。
 
 ## 系统架构
 
@@ -29,45 +29,54 @@ OriginPlotRelay 采用**前后端分离**架构：Go 常驻守护进程（`origi
 - **其他版本 OriginPro**：安装与 Bridge 启动**不写死为 OriginPro 2027**。安装器最低面向 Origin `9.8+`（OriginPro 2021 及以上），Bridge 要求 `Origin64.exe` 进程内嵌 Python `3.10+`。但因作者本地仅安装 OriginPro 2027，没有其他版本的测试机器，**其余 OriginPro 版本未经实测，不做兼容性保证**。
 - **运行时自检**：执行 `origin-mcp doctor --ping-origin` 时，基线环境会返回 `baseline_verified: true`；其他版本不会阻断启动，但会返回 `compatibility_note` 提示。Data Connector 克隆导入能力（`native_clone_csv`）在 Origin `10.4+` 上开放。欢迎在其他版本实测后通过[版本兼容性反馈表](.github/ISSUE_TEMPLATE/origin_compatibility.yml)提交记录。
 
-## 从源码运行
+## 安装与更新
 
-在 Windows 上准备好 Go 1.27。先关闭 OriginPro，将下方 `$origin` 替换为本机 `Origin64.exe` 路径，编译并注册一次 Bridge App：
+从 [GitHub Releases](https://github.com/zhiyaosu103/OriginPlotRelay/releases/latest) 下载 Windows x64 压缩包，对照随附的 SHA-256 校验文件后解压。关闭 Origin 和 MCP 客户端。首次升级到 11 版时，先卸载旧 Start、Stop App 并清理各客户端的独立安装。所有客户端共用一份程序。
 
-```powershell
-go build -o origin-mcp.exe ./cmd/origin-mcp
-$origin = 'C:\Program Files\OriginLab\Origin2027\Origin64.exe'
-.\origin-mcp.exe install-origin-app --origin-exe $origin --app-suffix Relay
-```
+导入、导出前请把用户环境变量 `ORIGIN_MCP_ALLOWED_ROOTS` 设为允许的本地工作目录，多目录用分号分隔。未设置时拒绝文件操作。更改后重启客户端、Origin 和常驻服务使其生效。
 
-打开 OriginPro，在 Apps 面板点击 **Origin MCP v2 Bridge Start Relay**。随后在 PowerShell 中检查连通性并启动本地守护服务（保持该终端运行）：
+在解压目录用 PowerShell 7 运行以下命令。省略 `-Apply` 可预览。脚本会校验文件并在原位置修复或更新。仅从源码安装时需要先用 Go 1.27 执行 `go build -trimpath -o origin-mcp.exe ./cmd/origin-mcp`。
 
 ```powershell
-.\origin-mcp.exe doctor --ping-origin
-$env:ORIGIN_MCP_ALLOWED_ROOTS = (Resolve-Path .\examples).Path
-.\origin-mcp.exe daemon
+.\tools\OriginStartup.ps1 -Apply
 ```
 
-在 MCP 客户端中添加 stdio 代理配置（将程序路径替换为本机编译路径）：
+脚本在用户的 `Origin.ini` 中注册启动事件，首次修改前自动备份。打开 Origin 后，Bridge 在界面线程运行，后台服务监听 `127.0.0.1:8765`。若先开客户端，代理会按需启动同一服务。此时工具可列出，操作工程需要打开 Origin。多个 Origin 实例中，先取得锁的实例提供服务。
+
+把脚本输出的 `Exe` 绝对路径填入每个 MCP 客户端。
 
 ```json
 {
   "mcpServers": {
     "OriginPlotRelay": {
-      "command": "C:/tools/OriginPlotRelay/origin-mcp.exe",
-      "args": ["daemon", "--scene", "plot"]
+      "command": "C:/Users/USERNAME/AppData/Local/OriginPlotRelay/runtime/origin-mcp.exe",
+      "args": ["stdio", "--scene", "plot"]
     }
   }
 }
 ```
 
-<details>
-<summary>多场景接入与自定义端口说明（通用 stdio MCP 客户端）</summary>
+场景可选 `core`、`data`、`plot`、`analysis`。Origin 运行期间约每 10 秒检查一次服务。代理可重建已过期的会话。重连后请重新获取工程引用，写入结果不明时先检查工程。
 
-- **任意 stdio MCP 客户端**：将上方 JSON 加入客户端的 `mcpServers` 配置即可；请确保设置了 `ORIGIN_MCP_ALLOWED_ROOTS` 的 `origin-mcp.exe daemon` 终端保持运行。
-- **多场景配置**：可按需新增 `--scene data` 或 `--scene analysis` 配置项；若以出图为主，`--scene plot` 已支持在 `run_batch` 工作流中完成 CSV 导入与导出。
-- **自定义本地端口**：如果守护进程使用 `.\origin-mcp.exe daemon --listen 127.0.0.1:9000` 启动，客户端参数同步改为 `["daemon", "--scene", "plot", "--daemon", "127.0.0.1:9000"]`。
+## 一次调用绘图并导出
 
-</details>
+把下面的参数传给 `run_batch`，可直接用 CSV 前两列画折线图，无需预先查询契约。列号从 0 开始，可选 `x`、`y`、`x_title` 和 `y_title`。加上与 `quick` 同级的 `"dry_run": true` 可以先校验。
+
+```json
+{
+  "quick": {
+    "csv": "C:/plots/raman.csv",
+    "kind": "line",
+    "paths": ["C:/plots/raman.png", "C:/plots/raman.svg", "C:/plots/raman.opju"],
+    "width": 1600,
+    "dpi": 300
+  }
+}
+```
+
+已有图可直接调用 `export_figure`，例如 `{"graph_name":"Graph1","paths":["C:/plots/figure.svg"]}`。仅导出 OPJU 时可省略图名。OPJU 包含当前整个工程，包括其他工作表和图页，不会改变当前保存路径。宽度和 DPI 仅用于 PNG。每种格式最多一个路径，默认不覆盖。执行中断时先检查回执中已生成的文件。
+
+运行已安装的 `origin-mcp.exe doctor` 分别查看 daemon、Bridge 和文件授权目录数量。`doctor --ping-origin` 直接检查 Origin 运行环境。
 
 ## 试画一张光谱
 
@@ -157,13 +166,9 @@ $env:ORIGIN_MCP_ALLOWED_ROOTS = (Resolve-Path .\examples).Path
 
 本项目复用了 [Ge-Shun/origin-mcp](https://github.com/Ge-Shun/origin-mcp) 的工具定义、样式元数据、文档索引及 Bridge 图标与声明（详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。在此基础上，OriginPlotRelay 新增了前后端分离的 Go 控制平面与按场景 stdio 代理、内置 SQLite 目录的渐进式契约披露、四层执行门禁（参数、路径/覆写、会话租约、原生操作人工确认）、声明式批量成图编译以及 Origin C 曲线源列回读验证。
 
-## 停止、卸载与故障排查
+## 停用与故障排查
 
-按 `Ctrl+C` 停止本地守护服务，并在 OriginPro 中点击 **Origin MCP v2 Bridge Stop Relay**。如需卸载 App，请先关闭 OriginPro，再执行：
-
-```powershell
-.\origin-mcp.exe uninstall-origin-app --origin-exe $origin --app-suffix Relay
-```
+关闭 Origin 后，daemon 继续运行。若要停用，关闭客户端和 Origin 后运行 `.\tools\OriginStartup.ps1 -Disable -Apply`，移除客户端配置，并结束该安装路径下的 daemon。卸载时再删除 `%LOCALAPPDATA%\OriginPlotRelay\runtime`。
 
 常见错误码（`bridge_unavailable`、`path_denied`、`overwrite_required`、`bridge_update_required`、非 2027 版本排查或写入中断恢复）请查阅 [docs/troubleshooting.zh-CN.md](docs/troubleshooting.zh-CN.md)。
 

@@ -93,7 +93,7 @@ class Operations:
         origin_version = self.origin.lt_float("@V")
         baseline_verified = 10.4 <= origin_version < 10.5 and sys.version_info[:2] == (3, 14)
         info = {
-            "origin_pid": os.getpid(),
+            "origin_pid": os.getpid(), "bridge_version": "11.0.0",
             "native_init": {"ms": getattr(self, "init_ms", None), "loaded": self.native_origin_loaded,
                             "error": str(self.native_origin_error) if self.native_origin_error else None},
             "origin_version": str(origin_version),
@@ -102,7 +102,7 @@ class Operations:
             "baseline_verified": baseline_verified,
             "capabilities": sorted(PRIMITIVES | NATIVE_CORE | self.native_capabilities() | {
                 "batch_exec", "submit_task", "task_status", "cancel_task", GUARDED_EXPORT, GUARDED_FIT,
-                GUARDED_PEAKS, NATIVE_CSV, NATIVE_EXCEL, "l2_workflow",
+                GUARDED_PEAKS, NATIVE_CSV, NATIVE_EXCEL, "l2_workflow", "graph_export_svg",
             }),
         }
         if not baseline_verified:
@@ -115,7 +115,7 @@ class Operations:
     def native_capabilities(self):
         if not self.native_origin_loaded:
             return set()
-        capabilities = {"shirley_voigt_v1", "l2_tracks_v1", "native_review_v1", "l2_composite_layers", "l2_native_graph_v3", "l2_native_graph_v2", "l2_matrix_json"}
+        capabilities = {"project_copy_opju", "shirley_voigt_v1", "l2_tracks_v1", "native_review_v1", "l2_composite_layers", "l2_native_graph_v3", "l2_native_graph_v2", "l2_matrix_json"}
         if self.native_clone_loaded:
             capabilities.add(NATIVE_CLONE)
         return capabilities
@@ -614,6 +614,68 @@ class Operations:
             except FileExistsError:
                 raise BridgeError("overwrite_required", "The export target already exists.") from None
         return {"path": str(target), "width": actual_width, "height": actual_height, "size_bytes": size}
+
+    def export_file(self, graph_name, path, overwrite, width=0, dpi=0):
+        target = Path(path)
+        ext = target.suffix.lower()
+        if ext == ".png":
+            return self.export_png(graph_name, path, overwrite, width, dpi)
+        if (not target.is_absolute() or ext not in {".svg", ".opju"}
+                or type(overwrite) is not bool or width or dpi):
+            raise BridgeError(INVALID, "Expected an absolute SVG or OPJU path without raster options.")
+        if target.exists() and not overwrite:
+            raise BridgeError("overwrite_required", "The export target already exists.")
+        with tempfile.TemporaryDirectory(prefix=".origin-export-", dir=target.parent) as directory:
+            scratch = Path(directory) / ("export" + ext)
+            if ext == ".svg":
+                if not re.fullmatch(r"[A-Za-z0-9_]+", graph_name or ""):
+                    raise BridgeError(INVALID, "Expected a graph short name.")
+                graph = self.origin.find_graph(graph_name)
+                if graph is None:
+                    raise BridgeError("object_not_found", "The requested graph was not found.")
+                graph.save_fig(str(scratch), type="svg", replace=False)
+                if not scratch.is_file() or scratch.stat().st_size > 32 * 1024 * 1024:
+                    raise BridgeError("graph_export_failed", "No SVG or output exceeds 32 MiB.")
+                from xml.etree import ElementTree
+                if ElementTree.parse(scratch).getroot().tag != "{http://www.w3.org/2000/svg}svg":
+                    raise BridgeError("graph_export_failed", "Origin returned an invalid SVG.")
+            else:
+                self.require_native_origin()
+                # Saving a copy must not redirect future saves or clear the modified flag.
+                def project_path():
+                    self.origin.lt_exec("string mcpCurrentCopyPath$ = origin_mcp_project_path()$;")
+                    try:
+                        return self.origin.get_lt_str("mcpCurrentCopyPath")
+                    finally:
+                        self.origin.lt_exec("del -vs mcpCurrentCopyPath$;")
+                current = project_path()
+                if current and Path(current).resolve() == target.resolve():
+                    raise BridgeError(INVALID, "Choose a path other than the open project.")
+                modified = self.origin.lt_int("origin_mcp_modified()")
+                self.origin.set_lt_str("mcpProjectCopyPath", str(scratch))
+                # Do not lock the new, private scratch copy. Restore Origin's
+                # setting before checking or publishing it, including on error.
+                lock_mode = self.origin.lt_int("@OE")
+                try:
+                    self.origin.lt_exec("@OE=1;")
+                    ok = self.origin.lt_int("origin_mcp_project_copy()")
+                finally:
+                    self.origin.lt_exec(f"@OE={lock_mode};")
+                    self.origin.lt_exec("del -vs mcpProjectCopyPath$;")
+                if not ok or not scratch.is_file() or scratch.stat().st_size < 64:
+                    raise BridgeError("project_export_failed", "Origin could not save the project copy.")
+                if project_path() != current:
+                    raise BridgeError("project_changed", "The project filename changed during export.")
+                if self.origin.lt_int("origin_mcp_modified()") != modified:
+                    raise BridgeError("project_changed", "Inspect the current project before continuing.")
+                with scratch.open("rb") as stream:
+                    if stream.read(5) != b"CPYUA":
+                        raise BridgeError("project_export_failed", "Invalid OPJU signature.")
+            try:
+                (os.replace if overwrite else os.rename)(scratch, target)
+            except FileExistsError:
+                raise BridgeError("overwrite_required", "The export target already exists.") from None
+        return {"path": str(target)}
 
     def sync_project(self):
         path = self.origin.get_lt_str("%X%G")

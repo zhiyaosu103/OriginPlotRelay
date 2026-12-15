@@ -7,7 +7,7 @@
 排查 MCP 客户端问题前，先在 PowerShell 中直接检测 Origin Bridge 状态：
 
 ```powershell
-.\origin-mcp.exe status
+.\origin-mcp.exe doctor
 .\origin-mcp.exe doctor --ping-origin
 ```
 
@@ -17,30 +17,15 @@
 
 ### `bridge_unavailable` 或 `lease_expired`
 
-- **原因**：Origin 进程内 Bridge 尚未启动、OriginPro 被弹窗阻塞，或 `%LOCALAPPDATA%\origin-mcp\bridge.json` 中的租约心跳已过期。
-- **处理**：
-  1. 切回 OriginPro 窗口，关闭所有模态对话框。
-  2. 在 Apps 面板点击 **Origin MCP v2 Bridge Start Relay**。
-  3. 重新运行 `.\origin-mcp.exe doctor --ping-origin` 确认恢复。
+打开 Origin，关闭阻塞的对话框，检查 `%LOCALAPPDATA%\OriginPlotRelay\runtime\startup.log`。确认用户文件夹中 `Origin.ini` 的 `[Config]` 有一条 `OgsN=OriginPlotRelay`，N 为数字。启动事件参见 [OriginLab 文档](https://docs.originlab.com/labtalk/guide/on-starting-origin/)。带 `-rs` 的脚本实例不接管日常会话。
 
 ### `bridge_update_required`
 
-- **原因**：当前运行中的 Bridge 未上报该操作所需的能力（例如安装的是旧版 App、`native_origin.c` 编译加载失败，或 Origin 版本低于 `10.4` 未开启 `native_clone_csv`）。
-- **处理**：
-  1. 运行 `.\origin-mcp.exe doctor --ping-origin`，查看 `native_init` 与 `capabilities` 字段。
-  2. 如果你刚用最新源码重新编译了 `origin-mcp.exe`，请先停止 Bridge 并关闭 OriginPro，再卸载并重装 App：
-     ```powershell
-     .\origin-mcp.exe uninstall-origin-app --origin-exe $origin --app-suffix Relay
-     .\origin-mcp.exe install-origin-app --origin-exe $origin --app-suffix Relay
-     ```
+检查 `doctor --ping-origin` 的 `native_init` 和能力列表。更新时关闭 Origin、所有客户端和 daemon，用同一份源码重新编译并在原位置执行安装脚本。
 
 ### `path_denied`
 
-- **原因**：传入路径不是本地绝对路径、属于 UNC 网络共享路径或符号链接逃逸、含非法字符，或不在 `ORIGIN_MCP_ALLOWED_ROOTS` 允许目录内。
-- **处理**：
-  1. 在启动 `.\origin-mcp.exe daemon` 的**同一个终端**中设置 `ORIGIN_MCP_ALLOWED_ROOTS`（Windows 下多目录用英文分号 `;` 分隔）。
-  2. 修改环境变量后重启 `.\origin-mcp.exe daemon`。
-  3. 确保 Prompt 或工具调用传入的是允许目录内的本地绝对路径。
+将用户环境变量 `ORIGIN_MCP_ALLOWED_ROOTS` 设为允许的本地工作目录，多个目录用分号分隔。退出客户端、Origin 及常驻 daemon，重新启动以加载新值。
 
 ### `overwrite_required`
 
@@ -53,9 +38,7 @@
 - **处理**：切勿盲目重复提交写入。先调用 `inspect_state`（`scope: "project"` 或 `"windows"`）或直接查看 OriginPro 窗口，确认工程当前状态后再决定继续或清理。
 
 ### MCP 客户端提示 `Cannot reach the local Origin MCP daemon`
-
-- **原因**：客户端启动的 stdio 代理（`origin-mcp daemon --scene <场景>`）无法连接到本地 `127.0.0.1:8765`（或你自定义的 `--daemon` 地址）。
-- **处理**：确认启动 `.\origin-mcp.exe daemon` 的 PowerShell 窗口仍在运行，且监听端口与客户端配置一致。
+检查各客户端的命令是否均指向安装脚本输出的同一程序，参数应为 `stdio --scene plot`。核对 8765 的监听进程和安装路径。若端口已被其他程序占用，服务不会替换它。
 
 ### `permission_denied` 或 `permission_expired`（原生探索操作）
 
@@ -69,15 +52,5 @@
 如果你在其他版本上试用：
 
 1. 先运行 `.\origin-mcp.exe doctor --ping-origin`，查看 `origin_version`、`python_version`、`originpro_version`、`native_init` 和 `compatibility_note`。
-2. 若 `native_init.loaded` 为 `false`，说明 `native_origin.c` 在该版本编译失败：基础操作可能仍可用，但原生样式与曲线源列回读能力将不可用。
+2. 若 `native_init.loaded` 为 `false`，说明 `relay_11.c` 在该版本编译失败：基础操作可能仍可用，但原生样式与曲线源列回读能力将不可用。
 3. 欢迎隐去本机路径后，通过 [OriginPro 版本兼容性反馈表](../.github/ISSUE_TEMPLATE/origin_compatibility.yml) 提交实测结果。
-
-## 彻底重装 Bridge App
-
-1. 在运行 `origin-mcp.exe daemon` 的终端按 `Ctrl+C` 停止服务。
-2. 在 OriginPro 中点击 **Origin MCP v2 Bridge Stop Relay**，然后完全关闭 OriginPro。
-3. 重新卸载并注册：
-   ```powershell
-   .\origin-mcp.exe uninstall-origin-app --origin-exe $origin --app-suffix Relay
-   .\origin-mcp.exe install-origin-app --origin-exe $origin --app-suffix Relay
-   ```

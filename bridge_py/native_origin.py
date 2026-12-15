@@ -6,13 +6,13 @@ from server import BridgeError
 
 
 def load_native_origin(origin):
-    source = Path(__file__).resolve().with_suffix(".c")
+    source = Path(__file__).resolve().with_name("relay_11.c")
     if not source.is_file():
         raise BridgeError("native_origin_unavailable", "The Origin C adapter is missing from this App.")
     try:
         origin.lt_exec(f'int mcpNativeGraphLoad = run.LoadOC("{source}");')
         status = origin.lt_int("mcpNativeGraphLoad")
-        if status != 0:
+        if status != 0 or origin.lt_int("origin_mcp_api_version()") != 11:
             raise BridgeError("native_origin_unavailable", f"Origin could not load the native adapter ({status}).")
     finally:
         origin.lt_exec("del -v mcpNativeGraphLoad;")

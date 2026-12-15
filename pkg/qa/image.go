@@ -21,12 +21,12 @@ const maxPixels = 16_000_000
 
 type Report struct {
 	Format            string   `json:"format"`
-	Width             int      `json:"width"`
-	Height            int      `json:"height"`
+	Width             int      `json:"width,omitempty"`
+	Height            int      `json:"height,omitempty"`
 	SizeBytes         int      `json:"size_bytes"`
 	SHA256            string   `json:"sha256"`
 	DPI               int      `json:"dpi,omitempty"`
-	ChromaticFraction float64  `json:"chromatic_fraction"`
+	ChromaticFraction float64  `json:"chromatic_fraction,omitempty"`
 	Warnings          []string `json:"warnings,omitempty"`
 }
 

@@ -128,7 +128,7 @@ type Series struct {
 }
 type Export struct {
 	Path      string `json:"path"`
-	Width     int    `json:"width"`
+	Width     int    `json:"width,omitempty"`
 	DPI       int    `json:"dpi,omitempty"`
 	Overwrite *bool  `json:"overwrite"`
 }
@@ -146,15 +146,16 @@ type PlannedStep struct {
 }
 
 type Plan struct {
-	Instructions []Instruction
-	Steps        []PlannedStep
-	References   []state.Reference
-	CSVImports   []CSVImport
-	NativeGraph  bool
-	Composite    bool
-	Tracks       bool
-	MatrixJSON   bool
-	Figure       *WorkflowSpec
+	Instructions          []Instruction
+	Steps                 []PlannedStep
+	References            []state.Reference
+	CSVImports            []CSVImport
+	NativeGraph           bool
+	Composite             bool
+	Tracks                bool
+	MatrixJSON            bool
+	PNG, SVG, ProjectCopy bool
+	Figure                *WorkflowSpec
 }
 
 type CSVImport struct {
@@ -409,13 +410,14 @@ func (c *compileState) step(s Step) (map[string]any, string, error) {
 		return map[string]any{"source": source, "style": a.graphStyle}, "graph", nil
 	case "export":
 		a, err := decode[struct {
-			Source string `json:"source"`
+			Source    string `json:"source"`
+			GraphName string `json:"graph_name"`
 			Export
 		}](s.Args)
 		if err != nil {
 			return nil, "", err
 		}
-		return c.export(a.Source, a.Export)
+		return c.export(a.Source, a.GraphName, a.Export)
 	default:
 		return nil, "", fmt.Errorf("unsupported workflow operation %q", s.Op)
 	}
@@ -530,14 +532,41 @@ func (c *compileState) figure(a FigureSpec) (map[string]any, error) {
 	return params, nil
 }
 
-func (c *compileState) export(source string, a Export) (map[string]any, string, error) {
-	if a.Overwrite == nil || a.Width < 1 || a.Width > 2400 || a.DPI != 0 && (a.DPI < 72 || a.DPI > 1200) ||
-		!strings.EqualFold(filepath.Ext(a.Path), ".png") {
-		return nil, "", errors.New("PNG export requires width 1–2400, explicit overwrite and optional DPI 72–1200")
+var graphName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
+
+func (c *compileState) export(source, name string, a Export) (map[string]any, string, error) {
+	if a.Overwrite == nil {
+		return nil, "", errors.New("export requires an explicit overwrite flag")
 	}
-	graph, err := c.target(source, "graph")
-	if err != nil {
-		return nil, "", err
+	ext := strings.ToLower(filepath.Ext(a.Path))
+	params := map[string]any{"overwrite": *a.Overwrite}
+	if ext != ".png" && (a.Width != 0 || a.DPI != 0) {
+		return nil, "", errors.New("only PNG accepts width and dpi")
+	}
+	switch ext {
+	case ".png":
+		c.plan.PNG = true
+		if a.Width < 1 || a.Width > 2400 || a.DPI != 0 && (a.DPI < 72 || a.DPI > 1200) {
+			return nil, "", errors.New("PNG requires width 1-2400 and optional DPI 72-1200")
+		}
+		params["width"], params["dpi"] = a.Width, a.DPI
+	case ".svg":
+		c.plan.SVG = true
+	case ".opju":
+		c.plan.ProjectCopy = true
+	default:
+		return nil, "", errors.New("choose .png, .svg or .opju")
+	}
+	if source != "" && name == "" {
+		graph, err := c.target(source, "graph")
+		if err != nil {
+			return nil, "", err
+		}
+		params["source"] = graph
+	} else if name != "" && graphName.MatchString(name) && source == "" && ext != ".opju" {
+		params["graph_name"] = name
+	} else if source != "" || name != "" || ext != ".opju" {
+		return nil, "", errors.New("PNG/SVG need one graph source or short name; OPJU saves the whole project")
 	}
 	path, err := c.policy.Output(a.Path, *a.Overwrite)
 	if err != nil {
@@ -548,7 +577,11 @@ func (c *compileState) export(source string, a Export) (map[string]any, string, 
 		return nil, "", errors.New("export target appears more than once in this workflow")
 	}
 	c.outputs[key] = true
-	return map[string]any{"source": graph, "path": path, "width": a.Width, "dpi": a.DPI, "overwrite": *a.Overwrite}, "artifact", nil
+	if !strings.EqualFold(filepath.Ext(path), ext) {
+		return nil, "", errors.New("resolved output format changed")
+	}
+	params["path"] = path
+	return params, "artifact", nil
 }
 
 func (c *compileState) target(id, kind string) (any, error) {

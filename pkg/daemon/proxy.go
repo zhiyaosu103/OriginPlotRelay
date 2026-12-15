@@ -28,29 +28,48 @@ func LoopbackEndpoint(address string, allowPortZero bool) error {
 	return nil
 }
 
-type proxy struct {
-	client   *http.Client
-	url      string
-	output   io.Writer
-	mu       sync.Mutex
-	session  string
-	protocol string
+type initializeReply struct {
+	Result struct {
+		Protocol string `json:"protocolVersion"`
+		Server   struct {
+			Version string `json:"version"`
+			Name    string `json:"name"`
+		} `json:"serverInfo"`
+	} `json:"result"`
 }
 
-func Proxy(ctx context.Context, address, scene string, input io.ReadCloser, output io.Writer) error {
+func (r initializeReply) matches(scene string) bool {
+	return r.Result.Server.Name == "origin-mcp-"+scene && r.Result.Server.Version == Version
+}
+
+type proxy struct {
+	scene     string
+	client    *http.Client
+	url       string
+	output    io.Writer
+	mu        sync.Mutex
+	session   string
+	protocol  string
+	init      []byte
+	reconnect sync.Mutex
+	start     func(context.Context) error
+}
+
+func Proxy(ctx context.Context, address, scene string, input io.ReadCloser, output io.Writer, start func(context.Context) error) error {
 	if !ValidScene(scene) {
 		return fmt.Errorf("unknown MCP scene %q", scene)
 	}
 	if err := LoopbackEndpoint(address, false); err != nil {
 		return err
 	}
-	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: time.Second}).DialContext}
+	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: time.Second}).DialContext, IdleConnTimeout: 45 * time.Second}
 	defer transport.CloseIdleConnections()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = input.Close() })
 	defer stop()
 	p := &proxy{
+		scene: scene, start: start,
 		client: &http.Client{Transport: transport, Timeout: 60 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		url: (&url.URL{Scheme: "http", Host: address, Path: "/mcp/" + scene}).String(), output: output,
@@ -95,16 +114,41 @@ func Proxy(ctx context.Context, address, scene string, input io.ReadCloser, outp
 	return in.Err()
 }
 
-func (p *proxy) exchange(ctx context.Context, message, id json.RawMessage, initialize bool) {
+func (p *proxy) post(ctx context.Context, message []byte, session, protocol string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url, bytes.NewReader(message))
 	if err != nil {
-		p.rpcError(id, -32000, err.Error())
-		return
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	p.setHeaders(req)
-	response, err := p.client.Do(req)
+	setHeaders(req, session, protocol)
+	return p.client.Do(req)
+}
+
+func (p *proxy) exchange(ctx context.Context, message, id json.RawMessage, initialize bool) {
+	p.mu.Lock()
+	session, protocol := p.session, p.protocol
+	p.mu.Unlock()
+	response, err := p.post(ctx, message, session, protocol)
+	// A failed dial sent no request. Never replay an ambiguous read/write failure.
+	var op *net.OpError
+	if p.start != nil && errors.As(err, &op) && op.Op == "dial" && ctx.Err() == nil {
+		if err = p.start(ctx); err == nil {
+			response, err = p.post(ctx, message, session, protocol)
+		}
+	}
+	if err == nil && !initialize && session != "" && response.StatusCode == http.StatusNotFound {
+		body, readErr := io.ReadAll(io.LimitReader(response.Body, 128))
+		response.Body.Close()
+		// The SDK rejects this request before dispatch. Other 404s (including
+		// "session is closing") do not prove the operation was never executed.
+		if readErr == nil && string(body) == "session not found\n" {
+			session, protocol, err = p.restore(ctx, session)
+			if err == nil {
+				response, err = p.post(ctx, message, session, protocol)
+			}
+		}
+	}
 	if err != nil {
 		if len(id) != 0 {
 			p.rpcError(id, -32000, "Cannot reach the local Origin MCP daemon")
@@ -126,14 +170,15 @@ func (p *proxy) exchange(ctx context.Context, message, id json.RawMessage, initi
 		return
 	}
 	if initialize {
-		var outcome struct {
-			Result struct {
-				Protocol string `json:"protocolVersion"`
-			} `json:"result"`
-		}
+		var outcome initializeReply
 		if json.Unmarshal(data, &outcome) == nil && outcome.Result.Protocol != "" {
+			if !outcome.matches(p.scene) {
+				p.rpcError(id, -32000, "Unexpected daemon or version. Run origin-mcp doctor and update the shared installation.")
+				return
+			}
 			p.mu.Lock()
 			p.session, p.protocol = response.Header.Get("Mcp-Session-Id"), outcome.Result.Protocol
+			p.init = message
 			p.mu.Unlock()
 		}
 	}
@@ -143,14 +188,47 @@ func (p *proxy) exchange(ctx context.Context, message, id json.RawMessage, initi
 	}
 }
 
-func (p *proxy) setHeaders(req *http.Request) {
+// One new session per expired session, even for concurrent tool calls.
+func (p *proxy) restore(ctx context.Context, expired string) (string, string, error) {
+	p.reconnect.Lock()
+	defer p.reconnect.Unlock()
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.session != "" {
-		req.Header.Set("Mcp-Session-Id", p.session)
+	session, protocol, init := p.session, p.protocol, p.init
+	p.mu.Unlock()
+	if session != expired {
+		return session, protocol, nil
 	}
-	if p.protocol != "" {
-		req.Header.Set("MCP-Protocol-Version", p.protocol)
+	res, err := p.post(ctx, init, "", "")
+	if err != nil {
+		return "", "", err
+	}
+	defer res.Body.Close()
+	var outcome initializeReply
+	session = res.Header.Get("Mcp-Session-Id")
+	if res.StatusCode != http.StatusOK || session == "" ||
+		json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&outcome) != nil || outcome.Result.Protocol != protocol || !outcome.matches(p.scene) {
+		return "", "", errors.New("daemon initialization failed")
+	}
+	ack, err := p.post(ctx, []byte(`{"jsonrpc":"2.0","method":"notifications/initialized"}`), session, protocol)
+	if err != nil {
+		return "", "", err
+	}
+	defer ack.Body.Close()
+	if ack.StatusCode != http.StatusAccepted {
+		return "", "", errors.New("daemon initialization was not acknowledged")
+	}
+	p.mu.Lock()
+	p.session = session
+	p.mu.Unlock()
+	return session, protocol, nil
+}
+
+func setHeaders(req *http.Request, session, protocol string) {
+	if session != "" {
+		req.Header.Set("Mcp-Session-Id", session)
+	}
+	if protocol != "" {
+		req.Header.Set("MCP-Protocol-Version", protocol)
 	}
 }
 
@@ -164,7 +242,7 @@ func (p *proxy) closeSession() {
 	if err != nil {
 		return
 	}
-	p.setHeaders(req)
+	setHeaders(req, p.session, p.protocol)
 	if response, err := p.client.Do(req); err == nil {
 		_ = response.Body.Close()
 	}

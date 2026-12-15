@@ -229,6 +229,8 @@ func (g *Gate) Ready(ctx context.Context, required ...string) (bridge.LeaseInfo,
 	return g.ready(ctx, nil, required...)
 }
 
+func (g *Gate) RootCount() int { return len(g.roots) }
+
 func (g *Gate) Health(ctx context.Context) (bridge.LeaseInfo, []string, error) {
 	var caps []string
 	lease, err := g.ready(ctx, &caps)
@@ -243,7 +245,7 @@ func (g *Gate) ready(ctx context.Context, caps *[]string, required ...string) (b
 	age := time.Since(lease.UpdatedAt)
 	if age > 25*time.Second || age < -5*time.Second || !time.Now().Before(lease.ExpiresAt) {
 		return lease, Reject("lease_expired", "Origin Bridge heartbeat is stale or invalid.", "", true,
-			"check that Origin is responsive and restart its Bridge if needed")
+			"wait for Origin to resume and run origin-mcp doctor")
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
@@ -263,7 +265,7 @@ func (g *Gate) ready(ctx context.Context, caps *[]string, required ...string) (b
 	for _, capability := range required {
 		if !slices.Contains(ping.Capabilities, capability) {
 			return lease, Reject("bridge_update_required", "The running Origin Bridge lacks "+capability+".", "", true,
-				"start the Bridge from the current app build")
+				"restart Origin with the current startup hook")
 		}
 	}
 	return lease, nil
@@ -280,7 +282,7 @@ func BridgeError(err error, sentAction bool) error {
 	}
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return Reject("bridge_unavailable", "No Origin Bridge lease was found.", "", true, "start Origin MCP v2 Bridge Start")
+		return Reject("bridge_unavailable", "No Origin Bridge lease was found.", "", true, "open OriginPro and check the OriginPlotRelay startup log")
 	case errors.Is(err, context.Canceled):
 		return Reject("request_cancelled", "The request was cancelled.", "", true, "inspect Origin state before retrying")
 	default:
