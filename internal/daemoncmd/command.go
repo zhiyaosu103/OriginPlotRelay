@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	catalogdata "origin-mcp/catalog/data"
@@ -24,6 +25,14 @@ func Stdio(args []string, input io.ReadCloser, output, diagnostics io.Writer) er
 	flags := flag.NewFlagSet("stdio", flag.ContinueOnError)
 	flags.SetOutput(diagnostics)
 	scene := flags.String("scene", "plot", "core, data, plot or analysis")
+	var root string
+	flags.Func("workspace-root", "preauthorize one absolute local directory for this session", func(path string) error {
+		if root != "" || path == "" || strings.ContainsAny(path, string(os.PathListSeparator)+`"`) {
+			return errors.New("provide exactly one unquoted directory")
+		}
+		root = path
+		return nil
+	})
 	address := flags.String("daemon", defaultAddress, "loopback daemon address")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -42,7 +51,7 @@ func Stdio(args []string, input io.ReadCloser, output, diagnostics io.Writer) er
 	if err != nil {
 		return err
 	}
-	service, err := daemon.New(ctx, db, backend, "")
+	service, err := daemon.New(ctx, db, backend, root)
 	if err != nil {
 		return err
 	}

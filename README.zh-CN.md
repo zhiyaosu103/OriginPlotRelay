@@ -31,13 +31,19 @@ OriginPlotRelay 通过 Model Context Protocol (MCP) 在 Windows 上连接客户�
 
 ## 安装与更新
 
-从 [GitHub Releases](https://github.com/zhiyaosu103/OriginPlotRelay/releases/latest) 下载 Windows x64 压缩包，对照随附的 SHA-256 校验文件后解压。关闭 Origin 和 MCP 客户端。首次升级到 11 版时，先卸载旧 Start、Stop App 并清理各客户端的独立安装。所有客户端共用一份程序。
+本项目仅提供源码。在 Windows x64 上安装 Go 1.27、Git 和 PowerShell 7。关闭 Origin 和 MCP 客户端。首次升级到 11 版时，先卸载旧 Start、Stop App 并清理各客户端的独立安装。
 
-首次文件操作时，客户端通过 MCP 表单请求确认本地工作目录。检查或修改路径后提交。授权限当前 stdio 会话及该目录的子目录。切换目录需要重新连接 MCP。不支持表单或未确认时会拒绝文件访问。
+默认情况下，首次文件操作时，客户端通过 MCP 表单请求确认本地工作目录。检查或修改路径后提交。授权限当前 stdio 会话及该目录的子目录。切换目录需要重新连接 MCP。未授权时拒绝文件访问。
 
-在解压目录用 PowerShell 7 运行以下命令。省略 `-Apply` 可预览。脚本会校验文件并在原位置修复或更新。仅从源码安装时需要先用 Go 1.27 执行 `go build -trimpath -o origin-mcp.exe ./cmd/origin-mcp`。
+如果客户端不支持表单或报 `unexpected end of JSON input`，可在可信客户端中设置 `"args": ["stdio", "--scene", "plot", "--workspace-root", "D:/project"]` 并重连。请将示例路径替换为一个已存在的本地项目目录，不能使用盘符根目录。每次启动都会自动授予该目录及子目录的读写权限。删除参数并重连即可恢复表单确认。
+
+首次安装时，在 PowerShell 7 中执行以下命令。更新时，在已有仓库中执行 `git pull --ff-only`，然后重新编译并运行安装脚本。省略 `-Apply` 可预览安装。
 
 ```powershell
+git clone https://github.com/zhiyaosu103/OriginPlotRelay.git
+Set-Location OriginPlotRelay
+go build -trimpath -o origin-mcp.exe ./cmd/origin-mcp
+if ($LASTEXITCODE) { throw "Go build failed" }
 .\tools\OriginStartup.ps1 -Apply
 ```
 

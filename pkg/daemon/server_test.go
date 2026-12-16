@@ -343,13 +343,23 @@ func TestExportRequiresGuardedBridge(t *testing.T) {
 }
 
 func TestStdioProxySDK(t *testing.T) {
+	t.Run("form", func(t *testing.T) { testStdioWorkspace(t, false) })
+	t.Run("configured", func(t *testing.T) { testStdioWorkspace(t, true) })
+}
+
+func testStdioWorkspace(t *testing.T, configured bool) {
+	root := t.TempDir()
+	grant := ""
+	if configured {
+		grant = root
+	}
 	httpServer, _ := newFixture(t, &fakeBridge{})
 	db, err := catalogdata.Open(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	d, err := New(t.Context(), db, &fakeBridge{}, "")
+	d, err := New(t.Context(), db, &fakeBridge{}, grant)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +372,7 @@ func TestStdioProxySDK(t *testing.T) {
 		done <- d.Stdio(ctx, strings.TrimPrefix(httpServer.URL, "http://"), "plot", proxyInput, proxyOutput)
 		_ = proxyOutput.Close()
 	}()
-	root := filepath.Join(t.TempDir(), "session files")
+	root = filepath.Join(root, "session files")
 	var count atomic.Int32
 	sdk := mcp.NewClient(&mcp.Implementation{Name: "proxy-test", Version: "1"}, &mcp.ClientOptions{
 		ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
@@ -392,11 +402,15 @@ func TestStdioProxySDK(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := inspectInput{Scope: "file", Path: file}
-	invoke(t, s, "inspect_state", in, "path_denied")
+	var expected int32
+	if !configured {
+		invoke(t, s, "inspect_state", in, "path_denied")
+		expected = 2
+	}
 	invoke(t, s, "inspect_state", in, "")
 	invoke(t, s, "inspect_state", in, "")
 	invoke(t, s, "inspect_state", inspectInput{Scope: "file", Path: filepath.Join(t.TempDir(), "outside.csv")}, "path_denied")
-	if count.Load() != 2 {
+	if count.Load() != expected {
 		t.Fatal(count.Load())
 	}
 	out := invoke(t, s, "inspect_state", inspectInput{Scope: "project"}, "")

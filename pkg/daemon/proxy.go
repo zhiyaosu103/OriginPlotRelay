@@ -80,7 +80,7 @@ func firstPath(raw json.RawMessage) string {
 
 func (d *Daemon) authorize(ctx context.Context, call *mcp.CallToolRequest, suggestion string) *mcp.CallToolResult {
 	denied := func(message string) *mcp.CallToolResult {
-		result, _, _ := toolError(gate.Reject("path_denied", message, "", true, "confirm a local directory using MCP form elicitation"))
+		result, _, _ := toolError(gate.Reject("path_denied", message, "", true, "confirm a directory in the MCP form or configure stdio --workspace-root <directory> and reconnect"))
 		return result
 	}
 	caps := call.ClientCapabilities()

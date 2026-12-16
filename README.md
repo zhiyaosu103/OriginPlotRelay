@@ -31,13 +31,17 @@ Each stdio session serves one scene and checks file access against its own works
 
 ## Installation and updates
 
-Download the Windows x64 ZIP from [GitHub Releases](https://github.com/zhiyaosu103/OriginPlotRelay/releases/latest), check the supplied SHA-256 digest and extract it. Close Origin and MCP clients. When migrating to v11, remove previous Start and Stop Apps and client-specific installations. All clients share one runtime.
+OriginPlotRelay is distributed as source only. Install Go 1.27, Git and PowerShell 7 on Windows x64. Close Origin and MCP clients. When migrating to v11, remove previous Start and Stop Apps and client-specific installations.
 
-On first file use, review or edit the directory in the MCP elicitation form. Access covers that directory and its descendants for this stdio session. Reconnect to change directories. Clients without form elicitation and sessions without approval cannot access files.
+By default, on first file use, review or edit the directory in the MCP elicitation form. Access covers that directory and its descendants for this stdio session. Reconnect to change directories. If the form is unavailable or fails with `unexpected end of JSON input`, use `"args": ["stdio", "--scene", "plot", "--workspace-root", "D:/project"]` in a trusted client and reconnect. This grants read/write access to one existing local directory and its descendants on every launch until you remove the flag and reconnect. Drive roots are rejected.
 
-Run the following command in PowerShell 7. Omit `-Apply` to preview. The installer verifies files and updates the runtime in place. For source builds, first use Go 1.27 to run `go build -trimpath -o origin-mcp.exe ./cmd/origin-mcp`.
+For a first install, run these commands in PowerShell 7. To update, run `git pull --ff-only` in your existing checkout, then repeat the build and installer steps. Omit `-Apply` to preview installation.
 
 ```powershell
+git clone https://github.com/zhiyaosu103/OriginPlotRelay.git
+Set-Location OriginPlotRelay
+go build -trimpath -o origin-mcp.exe ./cmd/origin-mcp
+if ($LASTEXITCODE) { throw "Go build failed" }
 .\tools\OriginStartup.ps1 -Apply
 ```
 

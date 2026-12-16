@@ -25,7 +25,7 @@ Check `native_init` and capabilities in `doctor --ping-origin`. Close Origin and
 
 ### `path_denied`
 
-On first file use, review or edit the directory in the MCP elicitation form. Access covers that directory and its descendants for this stdio session. Reconnect to change directories. Clients without form elicitation and sessions without approval cannot access files.
+By default, on first file use, review or edit the directory in the MCP elicitation form. Access covers that directory and its descendants for this stdio session. Reconnect to change directories. If the form is unavailable or fails with `unexpected end of JSON input`, use `"args": ["stdio", "--scene", "plot", "--workspace-root", "D:/project"]` in a trusted client and reconnect. This grants read/write access to one existing local directory and its descendants on every launch until you remove the flag and reconnect. Drive roots are rejected.
 
 ### `overwrite_required`
 
